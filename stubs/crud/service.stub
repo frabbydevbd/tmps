@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Services$NAMESPACE$;
+
+use $MODEL_NAMESPACE$\$CLASS$;
+use Illuminate\Support\Collection;
+use Illuminate\Pagination\LengthAwarePaginator;
+
+final class $CLASS$Service
+{
+   public function getAll$CLASS$(array $data): LengthAwarePaginator
+   {
+      return $CLASS$::with([
+         'createdBy:id,name,image,email',
+         'updatedBy:id,name,image,email'
+      ])
+         ->dataFilter($data)
+         ->orderBy('id', 'desc')
+         ->select('id', 'created_by', 'updated_by', 'created_at', 'updated_at')
+         ->paginate($data['paginate'] ?? config('app.paginate'));
+   }
+
+   public function store$CLASS$(array $data): $CLASS$
+   {
+      $$LOWER_CLASS$ = $CLASS$::create($data);
+      return $this->loadData($$LOWER_CLASS$);
+   }
+
+   public function show$CLASS$($CLASS$ $$LOWER_CLASS$): $CLASS$
+   {
+      return $this->loadData($$LOWER_CLASS$);
+   }
+
+   public function update$CLASS$(array $data, $CLASS$ $$LOWER_CLASS$): $CLASS$
+   {
+      $$LOWER_CLASS$->update($data);
+      return $this->loadData($$LOWER_CLASS$);
+   }
+
+   public function destroy$CLASS$($CLASS$ $$LOWER_CLASS$): bool
+   {
+      return $$LOWER_CLASS$->delete();
+   }
+
+   public function getAllActive$CLASS$(): Collection
+   {
+      return $CLASS$::where('is_active', true)
+         ->select('id', 'name')
+         ->orderBy('name', 'asc')
+         ->get();
+   }
+
+   private function loadData($CLASS$ $$LOWER_CLASS$): $CLASS$
+   {
+      return $$LOWER_CLASS$->load([
+         'createdBy:id,name,image,email',
+         'updatedBy:id,name,image,email'
+      ]);
+   }
+}

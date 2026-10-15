@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Http\Controllers\v1$NAMESPACE$;
+
+use Illuminate\Http\Request;
+use $MODEL_NAMESPACE$\$CLASS$;
+use App\Http\Controllers\Controller;
+use App\Services$NAMESPACE$\$CLASS$Service;
+use App\Http\Requests$NAMESPACE$\$CLASS$Request;
+use App\Http\Resources$NAMESPACE$\$CLASS$Resource;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\ResourceCollection;
+
+class $CLASS$Controller extends Controller
+{
+   protected $CLASS$Service $service;
+
+   public function __construct($CLASS$Service $service)
+   {
+      $this->service = $service;
+   }
+
+   public function index(Request $request): ResourceCollection | JsonResponse
+   {
+      $data = $this->service->getAll$CLASS$($request->all());
+      return $CLASS$Resource::collection($data);
+   }
+
+   public function store($CLASS$Request $request): JsonResponse
+   {
+      $data = $this->service->store$CLASS$($request->validated());
+      return successResponse(new $CLASS$Resource($data), 'Successfully created.', 201);
+   }
+
+   public function show($CLASS$ $$LOWER_CLASS$): JsonResponse
+   {
+      $this->service->show$CLASS$($$LOWER_CLASS$);
+      return successResponse(new $CLASS$Resource($$LOWER_CLASS$));
+   }
+
+   public function update($CLASS$Request $request, $CLASS$ $$LOWER_CLASS$): JsonResponse
+   {
+      $this->service->update$CLASS$($request->validated(), $$LOWER_CLASS$);
+      return successResponse(new $CLASS$Resource($$LOWER_CLASS$), 'Successfully updated.');
+   }
+
+   public function destroy($CLASS$ $$LOWER_CLASS$): JsonResponse
+   {
+      $this->service->destroy$CLASS$($$LOWER_CLASS$);
+      return successResponse(new $CLASS$Resource($$LOWER_CLASS$), 'Successfully deleted');
+   }
+
+   public function getActive$CLASS$(): ResourceCollection | JsonResponse
+   {
+      $data = $this->service->getAllActive$CLASS$();
+      return $CLASS$Resource::collection($data);
+   }
+}

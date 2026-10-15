@@ -1,0 +1,30 @@
+<?php
+
+namespace $NAMESPACE$;
+
+use App\Traits\TracksUserActions;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+
+class $CLASS$ extends Model
+{
+    use HasFactory, TracksUserActions;
+
+    protected $guarded = ['id'];
+
+    protected $casts = ['is_active' => 'boolean'];
+
+
+    public function scopeDataFilter(Builder $query, array $data): void
+    {
+        $query->where(function ($q) use ($data) {
+           // if (!empty($data['search_data'])) {
+           //     $q->where('name', 'like', '%' . $data['search_data'] . '%');
+           // }
+           // if (!empty($data['is_active'])) {
+           //     $q->where('is_active', $data['is_active'] == 1 ? true : false);
+           // }
+        });
+    }
+}

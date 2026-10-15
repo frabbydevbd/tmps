@@ -1,0 +1,189 @@
+import { defineStore } from "pinia";
+
+export const usePermissionStore = defineStore({
+  id: "GetPermission",
+  state: () => ({
+    permissionsLoaded: false,
+    permissions: {
+      role: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      company: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      branch: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      department: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      team: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      designation: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      gender: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      employee: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+    },
+  }),
+
+  getters: {
+    getPermission: (state) => state.permissions,
+    isPermissionsLoaded: (state) => state.permissionsLoaded,
+  },
+
+  actions: {
+    async getPermissions() {
+      try {
+        const res = await $api("/permissions");
+
+        const permissions = {
+          role: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          company: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          branch: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          department: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          team: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          designation: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          gender: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          employee: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+        };
+
+        res.permissions.forEach((permission) => {
+          if (permission.slug === "role.access") permissions.role.access = true;
+          if (permission.slug === "role.create") permissions.role.create = true;
+          if (permission.slug === "role.edit") permissions.role.edit = true;
+          if (permission.slug === "role.destroy")
+            permissions.role.delete = true;
+          
+          if (permission.slug === "company.access")
+            permissions.company.access = true;
+          if (permission.slug === "company.create")
+            permissions.company.create = true;
+          if (permission.slug === "company.edit")
+            permissions.company.edit = true;
+          if (permission.slug === "company.destroy")
+            permissions.company.delete = true;
+          if (permission.slug === "branch.access")
+            permissions.branch.access = true;
+          if (permission.slug === "branch.create")
+            permissions.branch.create = true;
+          if (permission.slug === "branch.edit") permissions.branch.edit = true;
+          if (permission.slug === "branch.destroy")
+            permissions.branch.delete = true;
+          if (permission.slug === "department.access")
+            permissions.department.access = true;
+          if (permission.slug === "department.create")
+            permissions.department.create = true;
+          if (permission.slug === "department.edit")
+            permissions.department.edit = true;
+          if (permission.slug === "department.destroy")
+            permissions.department.delete = true;
+          if (permission.slug === "team.access") permissions.team.access = true;
+          if (permission.slug === "team.create") permissions.team.create = true;
+          if (permission.slug === "team.edit") permissions.team.edit = true;
+          if (permission.slug === "team.destroy")
+            permissions.team.delete = true;
+          if (permission.slug === "designation.access")
+            permissions.designation.access = true;
+          if (permission.slug === "designation.create")
+            permissions.designation.create = true;
+          if (permission.slug === "designation.edit")
+            permissions.designation.edit = true;
+          if (permission.slug === "designation.destroy")
+            permissions.designation.delete = true;
+          if (permission.slug === "gender.access")
+            permissions.gender.access = true;
+          if (permission.slug === "gender.create")
+            permissions.gender.create = true;
+          if (permission.slug === "gender.edit")
+            permissions.gender.edit = true;
+          if (permission.slug === "gender.destroy")
+            permissions.gender.delete = true;
+          if (permission.slug === "employee.access")
+            permissions.employee.access = true;
+          if (permission.slug === "employee.create")
+            permissions.employee.create = true;
+          if (permission.slug === "employee.edit")
+            permissions.employee.edit = true;
+          if (permission.slug === "employee.destroy")
+            permissions.employee.delete = true;
+        });
+
+        this.permissions = permissions;
+        this.permissionsLoaded = true;
+      } catch (error) {
+        console.error(error);
+        this.permissionsLoaded = true;
+      }
+    },
+  },
+});

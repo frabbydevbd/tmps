@@ -1,0 +1,112 @@
+<?php
+
+use $MODEL_NAMESPACE$\$CLASS$;
+use Database\Seeders\PermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\Fluent\AssertableJson;
+use Laravel\Passport\Passport;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->seed(PermissionSeeder::class);
+    $this->user = createUser();
+    Passport::actingAs($this->user);
+    $this->model = $CLASS$::factory()->create();
+});
+
+/**
+ * Index - List all $CLASS$
+ */
+test('can list all $LOWER_CLASS$', function () {
+    $response = $this->getJson(route('$LOWER_CLASS$.index'));
+
+    $response->assertOk()
+        ->assertJson(
+            fn(AssertableJson $json) =>
+            $json->has('data')
+                ->has('links')
+                ->has('meta')
+        );
+});
+
+/**
+ * Store - Create new $CLASS$
+ */
+test('can create a new $LOWER_CLASS$', function () {
+    $payload = $CLASS$::factory()->make()->toArray();
+
+    $response = $this->postJson(route('$LOWER_CLASS$.store'), $payload);
+
+    $response->assertCreated()
+        ->assertJson(
+            fn(AssertableJson $json) =>
+            $json
+                ->has('status')
+                ->has('message')
+                ->has('data')->where('data.id', fn($id) => $id !== null)
+        );
+
+    $this->assertDatabaseHas('$TABLE$', [
+        'id' => $response['data']['id'] ?? null,
+    ]);
+});
+
+/**
+ * Show - Retrieve a single $CLASS$
+ */
+test('can show a single $LOWER_CLASS$', function () {
+    $response = $this->getJson(route('$LOWER_CLASS$.show', $this->model->id));
+
+    $response->assertOk()
+        ->assertJson(
+            fn(AssertableJson $json) =>
+            $json
+                ->has('status')
+                ->has('message')
+                ->has('data')->where('data.id', $this->model->id)
+        );
+});
+
+/**
+ * Update - Modify a $CLASS$
+ */
+test('can update a $LOWER_CLASS$', function () {
+    $payload = $CLASS$::factory()->make()->toArray();
+
+    $response = $this->putJson(route('$LOWER_CLASS$.update', $this->model->id), $payload);
+
+    $response->assertOk()
+        ->assertJson(
+            fn(AssertableJson $json) =>
+            $json->has('data')
+                ->has('status')
+                ->has('message')
+                ->where('data.id', $this->model->id)
+        );
+
+    $this->assertDatabaseHas('$TABLE$', ['id' => $this->model->id]);
+});
+
+/**
+ * Destroy - Delete a $CLASS$
+ */
+test('can delete a $LOWER_CLASS$', function () {
+    $response = $this->deleteJson(route('$LOWER_CLASS$.destroy', $this->model->id));
+
+    $response->assertOk();
+    $this->assertDatabaseMissing('$TABLE$', ['id' => $this->model->id]);
+});
+
+/**
+ * Active - List active $CLASS$
+ */
+test('can get all active $LOWER_CLASS$', function () {
+    $response = $this->getJson(route('$LOWER_CLASS$.active'));
+
+    $response->assertOk()
+        ->assertJson(
+            fn(AssertableJson $json) =>
+            $json->has('data')
+        );
+});

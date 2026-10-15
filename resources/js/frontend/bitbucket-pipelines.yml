@@ -1,0 +1,28 @@
+pipelines:
+  branches:
+    develop:
+      - step:
+          name: Deploy to VPS
+          caches:
+            - apt
+          script:
+            - echo "Starting deployment to VPS..."
+            - echo "Updating apt package lists and installing sshpass..."
+            - apt-get update && apt-get install -y sshpass
+            - echo "Connecting to VPS via SSH and executing deployment script from project directory..."
+            - |
+              sshpass -p "$VPS_PASSWORD" ssh -o StrictHostKeyChecking=no "$VPS_USERNAME@$VPS_HOST" << 'EOF'
+              echo "Navigating to project directory..."
+              cd /home/cit_tech/projects/tech-diversity-account-admin-panel
+              echo "Pulling latest code to get updated deployment script..."
+              git pull origin develop
+              echo "Setting executable permissions on deployment script..."
+              chmod +x deployment.sh
+              echo "Executing deployment script..."
+              ./deployment.sh
+              echo "Deployment process completed!"
+              EOF
+            - echo "Pipeline execution completed!"
+definitions:
+  caches:
+    apt: /var/cache/apt
