@@ -16,6 +16,10 @@ class TwoFactorAuthenticationService
     {
         $this->verifyPassword($user, $password);
 
+        if ($user->hasTwoFactorEnabled()) {
+            throw new ApiException('Two-factor authentication is already enabled. Disable it before generating a new secret.', 400);
+        }
+
         $secret = $this->google2fa->generateSecretKey();
 
         $user->forceFill([

@@ -70,8 +70,18 @@ class LoginLogService
 
     public function revokeOtherDevices(User $user, string $currentTokenId): void
     {
+        $this->revokeDevices($user, $currentTokenId);
+    }
+
+    public function revokeAllDevices(User $user): void
+    {
+        $this->revokeDevices($user);
+    }
+
+    private function revokeDevices(User $user, ?string $exceptTokenId = null): void
+    {
         LoginLog::where('user_id', $user->id)
-            ->where('access_token_id', '!=', $currentTokenId)
+            ->when($exceptTokenId, fn ($query) => $query->where('access_token_id', '!=', $exceptTokenId))
             ->whereNull('logged_out_at')
             ->get()
             ->each(function (LoginLog $log) {

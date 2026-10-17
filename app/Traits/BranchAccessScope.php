@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 trait BranchAccessScope
 {
-    protected static function booted(): void
+    public static function bootBranchAccessScope(): void
     {
         static::addGlobalScope('branch', function (Builder $builder) {
             $user = auth('api')->user();

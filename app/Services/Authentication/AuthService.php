@@ -152,6 +152,8 @@ class AuthService
                     'password' => Hash::make($password),
                 ])->setRememberToken(Str::random(60));
                 $user->save();
+
+                $this->loginLogService->revokeAllDevices($user);
             }
         );
         if ($status !== Password::PASSWORD_RESET) {

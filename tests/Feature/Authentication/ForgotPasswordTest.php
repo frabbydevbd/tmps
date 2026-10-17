@@ -5,6 +5,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Laravel\Passport\Client;
+use Laravel\Passport\Token;
 
 uses(RefreshDatabase::class);
 
@@ -103,4 +105,25 @@ test('reset password requires matching password confirmation', function () {
     ]);
 
     $response->assertStatus(422);
+});
+
+test('resetting password revokes all existing sessions', function () {
+    Client::factory()->asPersonalAccessTokenClient()->create();
+    $user = createUser();
+    $accessToken = $this->postJson('/api/v1/login', [
+        'email' => $user->email,
+        'password' => 'password',
+        'remember' => false,
+    ])->json('data.token');
+    $tokenId = json_decode(base64_decode(explode('.', $accessToken)[1]), true)['jti'];
+
+    $this->postJson('/api/v1/reset-password', [
+        'token' => Password::createToken($user),
+        'email' => $user->email,
+        'password' => 'new-password',
+        'password_confirmation' => 'new-password',
+    ])->assertOk();
+
+    expect(Token::find($tokenId)->revoked)->toBeTrue();
+    $this->assertDatabaseMissing('login_logs', ['user_id' => $user->id, 'logged_out_at' => null]);
 });

@@ -211,3 +211,17 @@ test('can regenerate recovery codes', function () {
     expect($newCodes)->toHaveCount(8);
     expect($newCodes)->not->toEqual($setup['recovery_codes']);
 });
+
+test('cannot generate a new secret while two-factor is enabled', function () {
+    $user = createUser();
+    $token = attemptLogin($user)->json('data.token');
+    $setup = enableTwoFactorFor($user, $token);
+
+    $this->withToken($token)->postJson('/api/v1/account/two-factor/generate-secret', [
+        'password' => 'password',
+    ])->assertStatus(400);
+
+    $user->refresh();
+    expect($user->hasTwoFactorEnabled())->toBeTrue();
+    expect($user->two_factor_secret)->toBe($setup['secret']);
+});
