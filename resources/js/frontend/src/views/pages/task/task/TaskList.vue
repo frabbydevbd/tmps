@@ -70,6 +70,7 @@ const submitQuickAdd = async () => {
 const involvementTabs = [
   { value: "all", title: "All tasks", icon: "tabler-list" },
   { value: "assigned", title: "Assigned to me", icon: "tabler-user-check" },
+  { value: "reviewing", title: "To review", icon: "tabler-checkup-list" },
   { value: "created", title: "Created by me", icon: "tabler-pencil" },
   { value: "supporting", title: "Supporting", icon: "tabler-users" },
   { value: "following", title: "Following", icon: "tabler-bell" },

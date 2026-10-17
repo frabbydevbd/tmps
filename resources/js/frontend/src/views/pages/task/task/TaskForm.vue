@@ -182,6 +182,17 @@ watch(
             </v-col>
             <v-col cols="12" md="6">
               <EmployeePicker
+                v-model="form.reviewer_id"
+                label="Reviewer"
+                placeholder="No review needed"
+                :exclude-ids="form.assignee_id ? [form.assignee_id] : []"
+                hint="Must approve the task before it can be done"
+                persistent-hint
+                :error-messages="form.errors.get('reviewer_id')"
+              />
+            </v-col>
+            <v-col cols="12" md="6">
+              <EmployeePicker
                 v-model="form.member_ids"
                 label="Supporting members"
                 placeholder="Add people who help"
@@ -190,7 +201,7 @@ watch(
                 :error-messages="form.errors.get('member_ids') || form.errors.get('member_ids.0')"
               />
             </v-col>
-            <v-col cols="12">
+            <v-col cols="12" md="6">
               <EmployeePicker
                 v-model="form.follower_ids"
                 label="Followers"

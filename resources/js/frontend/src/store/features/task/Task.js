@@ -50,6 +50,7 @@ const emptyForm = {
   parent_id: null,
   priority: 2,
   assignee_id: null,
+  reviewer_id: null,
   member_ids: [],
   follower_ids: [],
   tags: [],
@@ -74,6 +75,7 @@ const toForm = (task) => ({
   parent_id: task.parent_id,
   priority: task.priority?.value ?? 2,
   assignee_id: task.assignee_id,
+  reviewer_id: task.reviewer_id ?? null,
   member_ids: (task.members ?? []).map((member) => member.id),
   follower_ids: (task.followers ?? []).map((follower) => follower.id),
   tags: (task.tags ?? []).map((tag) => tag.name),
@@ -83,18 +85,18 @@ const toForm = (task) => ({
   lock_version: task.lock_version,
 });
 
-const askReason = async (title, required) => {
+const askReason = async (title, required, label = "Reason") => {
   const result = await Swal.fire({
     title,
     input: "textarea",
-    inputPlaceholder: required ? "Reason (required)" : "Reason (optional)",
+    inputPlaceholder: `${label} (${required ? "required" : "optional"})`,
     showCancelButton: true,
     confirmButtonText: "<span style='color: #ffffff'>Confirm</span>",
     cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
     confirmButtonColor: "#3085d6",
     cancelButtonColor: "#d33",
     inputValidator: (value) =>
-      required && !value?.trim() ? "Please enter a reason." : undefined,
+      required && !value?.trim() ? `Please enter a ${label.toLowerCase()}.` : undefined,
   });
 
   return result.isConfirmed ? { reason: result.value?.trim() || null } : null;
@@ -573,6 +575,24 @@ export const useTaskStore = defineStore("TaskStore", {
       const response = await request(`/task/task/${task.id}/transition`, {
         method: "POST",
         body,
+      });
+      succesAlert(response.message);
+      if (this.task?.id === task.id) {
+        this.task = response.data;
+        this.fetchActivities(task.id);
+      }
+      this.replaceRow(response.data);
+    },
+
+    /** The reviewer approves (note optional) or sends the task back (note required). */
+    async review(task, outcome) {
+      const approving = outcome === "approved";
+      const answer = await askReason(approving ? `Approve ${task.code}?` : "What needs to change?", !approving, "Note");
+      if (!answer) return;
+
+      const response = await request(`/task/task/${task.id}/review`, {
+        method: "POST",
+        body: { outcome, note: answer.reason },
       });
       succesAlert(response.message);
       if (this.task?.id === task.id) {
