@@ -24,11 +24,16 @@ use Illuminate\Validation\ValidationException;
 final class TaskService
 {
     /**
+     * Activity events that record a review outcome.
+     */
+    private const REVIEW_EVENTS = ['review_approved', 'review_changes_requested'];
+
+    /**
      * Fields whose changes are written to the activity history on update.
      */
     private const TRACKED_FIELDS = [
         'title', 'description', 'acceptance_criteria', 'priority', 'start_date', 'due_date',
-        'estimate_minutes', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id',
+        'estimate_minutes', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'reviewer_id',
     ];
 
     public function __construct(
@@ -117,8 +122,9 @@ final class TaskService
             $tagNames = $data['tags'] ?? [];
 
             $this->assertAssignableEmployees(
-                array_filter([$data['assignee_id'] ?? null, ...$memberIds, ...$followerIds, ...array_column($subtasks, 'assignee_id')]),
+                array_filter([$data['assignee_id'] ?? null, $data['reviewer_id'] ?? null, ...$memberIds, ...$followerIds, ...array_column($subtasks, 'assignee_id')]),
             );
+            $this->assertReviewerIsNotAssignee($data['reviewer_id'] ?? null, $data['assignee_id'] ?? null);
 
             $parent = isset($data['parent_id']) ? $this->resolveParent($data['parent_id']) : null;
             $data['company_id'] = $this->resolveHomeCompany($data, $parent, $user);
@@ -321,6 +327,7 @@ final class TaskService
 
         $withPeople = ! empty($options['include_assignees']);
         $assigneeId = $withPeople ? ($assignable([$original->assignee_id])[0] ?? null) : null;
+        $reviewerId = $withPeople ? ($assignable([$original->reviewer_id])[0] ?? null) : null;
 
         $copy = $this->createTaskRecord([
             'company_id' => $original->company_id,
@@ -333,6 +340,7 @@ final class TaskService
             'start_date' => ! empty($options['include_dates']) ? $original->start_date : null,
             'due_date' => ! empty($options['include_dates']) ? $original->due_date : null,
             'assignee_id' => $assigneeId,
+            'reviewer_id' => $reviewerId,
             'task_status_id' => $statusId,
             'origin_type' => Task::ORIGIN_DUPLICATE,
             'origin_id' => $original->id,
@@ -367,6 +375,7 @@ final class TaskService
             'branch:id,name',
             'department:id,name',
             'team:id,name',
+            'reviewer:id,name,code,image',
             'members:id,name,code,image',
             'followers:id,name,code,image',
             'archivedBy:id,name,image,email',
@@ -383,6 +392,8 @@ final class TaskService
         ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()]);
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
+        $task->latestReview = $task->activities()->with('user:id,name,image,email')
+            ->whereIn('event', self::REVIEW_EVENTS)->latest('id')->first();
 
         if ($task->recurrence_id) {
             $task->load('recurrence');
@@ -398,6 +409,7 @@ final class TaskService
         $task->abilities = [
             'manage' => $task->isManageableBy($user),
             'transition' => $task->isTransitionableBy($user),
+            'review' => $task->isReviewableBy($user),
             'following' => $user->employee_id !== null && $task->followers->contains('id', $user->employee_id),
         ];
 
@@ -424,10 +436,15 @@ final class TaskService
 
         $newEmployeeIds = array_filter([
             array_key_exists('assignee_id', $fields) && $fields['assignee_id'] !== $task->assignee_id ? $fields['assignee_id'] : null,
+            array_key_exists('reviewer_id', $fields) && $fields['reviewer_id'] !== $task->reviewer_id ? $fields['reviewer_id'] : null,
             ...array_diff($memberIds ?? [], $task->members()->pluck('employees.id')->all()),
             ...array_diff($followerIds ?? [], $task->followers()->pluck('employees.id')->all()),
         ]);
         $this->assertAssignableEmployees($newEmployeeIds);
+        $this->assertReviewerIsNotAssignee(
+            array_key_exists('reviewer_id', $fields) ? $fields['reviewer_id'] : $task->reviewer_id,
+            array_key_exists('assignee_id', $fields) ? $fields['assignee_id'] : $task->assignee_id,
+        );
 
         if ($memberIds !== null && in_array($fields['assignee_id'] ?? $task->assignee_id, $memberIds, true)) {
             throw ValidationException::withMessages(['member_ids' => 'The primary assignee cannot also be a supporting member.']);
@@ -540,7 +557,8 @@ final class TaskService
 
     /**
      * Move a task to another workflow status. Completing or cancelling needs all
-     * subtasks closed; cancelling and reopening need a reason.
+     * subtasks closed; cancelling and reopening need a reason. A task with a
+     * reviewer is completed only through the reviewer's approval.
      */
     public function transitionTask(Task $task, array $data): Task
     {
@@ -549,15 +567,59 @@ final class TaskService
             throw new ApiException('You are not allowed to change the status of this task.', 403);
         }
 
-        $reason = $data['reason'] ?? null;
+        return $this->moveTask($task, (int) $data['task_status_id'], $data['reason'] ?? null);
+    }
 
-        DB::transaction(function () use ($task, $data, $reason) {
+    /**
+     * The reviewer approves a task waiting for review, which completes it, or
+     * sends it back to work with a note explaining what to change.
+     *
+     * @param  array{outcome: string, note?: string|null}  $data
+     */
+    public function reviewTask(Task $task, array $data): Task
+    {
+        $this->assertWritable($task);
+        $task->loadMissing('status');
+
+        if ($task->reviewer_id === null || auth('api')->user()->employee_id !== $task->reviewer_id) {
+            throw new ApiException('Only the reviewer of this task can approve it or request changes.', 403);
+        }
+
+        if ($task->status->category !== TaskStatus::CATEGORY_REVIEW) {
+            throw new ApiException('This task is not waiting for review.', 422);
+        }
+
+        $approved = $data['outcome'] === 'approved';
+        $note = $data['note'] ?? null;
+        if (! $approved && blank($note)) {
+            throw ValidationException::withMessages(['note' => 'Explain what needs to change.']);
+        }
+
+        $category = $approved ? TaskStatus::CATEGORY_DONE : TaskStatus::CATEGORY_IN_PROGRESS;
+        $allowed = $this->allowedStatusesFrom($task->status);
+        $target = $allowed->firstWhere('category', $category)
+            ?? ($approved ? null : $allowed->firstWhere('category', TaskStatus::CATEGORY_TODO));
+        if (! $target) {
+            $label = TaskStatus::CATEGORIES[$category];
+            throw new ApiException("The workflow has no {$label} status after {$task->status->name}.", 422);
+        }
+
+        return $this->moveTask($task, $target->id, $note, $approved ? 'review_approved' : 'review_changes_requested');
+    }
+
+    private function moveTask(Task $task, int $statusId, ?string $reason, ?string $reviewEvent = null): Task
+    {
+        DB::transaction(function () use ($task, $statusId, $reason, $reviewEvent) {
             $locked = Task::withoutGlobalScopes()->with('status')->lockForUpdate()->findOrFail($task->id);
             $from = $locked->status;
-            $to = TaskStatus::findOrFail($data['task_status_id']);
+            $to = TaskStatus::findOrFail($statusId);
 
             if (! $from->canTransitionTo($to)) {
                 throw new ApiException("A task cannot move from {$from->name} to {$to->name}.", 422);
+            }
+
+            if ($to->category === TaskStatus::CATEGORY_DONE && $locked->reviewer_id && $reviewEvent !== 'review_approved') {
+                throw new ApiException('This task needs its reviewer\'s approval. Move it to a review status instead.', 422);
             }
 
             $isClosing = $to->isClosed() && ! $from->isClosed();
@@ -586,6 +648,7 @@ final class TaskService
             ])->save();
 
             $event = match (true) {
+                $reviewEvent !== null => $reviewEvent,
                 $to->category === TaskStatus::CATEGORY_DONE => 'completed',
                 $to->category === TaskStatus::CATEGORY_CANCELLED => 'cancelled',
                 $isReopening => 'reopened',
@@ -775,7 +838,7 @@ final class TaskService
      */
     private function normalizeIds(array $data): array
     {
-        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'template_id'] as $field) {
+        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'reviewer_id', 'template_id'] as $field) {
             if (array_key_exists($field, $data)) {
                 $data[$field] = $data[$field] === null ? null : (int) $data[$field];
             }
@@ -812,6 +875,13 @@ final class TaskService
         $assignable = $this->assignableEmployeeQuery()->whereIn('id', $employeeIds)->count();
         if ($assignable !== count($employeeIds)) {
             throw new ApiException('One or more selected employees are inactive or outside your access.', 422);
+        }
+    }
+
+    private function assertReviewerIsNotAssignee(?int $reviewerId, ?int $assigneeId): void
+    {
+        if ($reviewerId !== null && $reviewerId === $assigneeId) {
+            throw ValidationException::withMessages(['reviewer_id' => 'The reviewer must be someone other than the primary assignee.']);
         }
     }
 
@@ -951,7 +1021,7 @@ final class TaskService
         }
 
         $model = match ($field) {
-            'assignee_id' => Employee::class,
+            'assignee_id', 'reviewer_id' => Employee::class,
             'branch_id' => Branch::class,
             'department_id' => Department::class,
             'team_id' => Team::class,
@@ -1040,7 +1110,18 @@ final class TaskService
      */
     private function allowedStatuses(Task $task): Collection
     {
-        $current = $task->status->loadMissing('nextStatuses:id');
+        return $this->allowedStatusesFrom($task->status)
+            // A reviewed task is completed by its reviewer's approval, not a plain move.
+            ->reject(fn (TaskStatus $status) => $task->reviewer_id && $status->category === TaskStatus::CATEGORY_DONE)
+            ->values();
+    }
+
+    /**
+     * Active statuses the workflow allows after the given one, in display order.
+     */
+    private function allowedStatusesFrom(TaskStatus $current): Collection
+    {
+        $current->loadMissing('nextStatuses:id');
 
         return TaskStatus::where('is_active', true)
             ->orderBy('display_order')

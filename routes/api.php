@@ -101,6 +101,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('duplicate', [TaskController::class, 'duplicate'])->middleware('permission:task.create')->name('task.duplicate');
             Route::post('restore', [TaskController::class, 'restore'])->middleware('permission:task.destroy')->name('task.restore');
             Route::post('transition', [TaskController::class, 'transition'])->middleware('permission:task.edit')->name('task.transition');
+            Route::post('review', [TaskController::class, 'review'])->middleware('permission:task.access')->name('task.review');
             Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
             Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
             Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');

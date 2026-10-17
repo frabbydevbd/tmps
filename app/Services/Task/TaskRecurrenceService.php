@@ -284,6 +284,7 @@ final class TaskRecurrenceService
                 'priority' => $source->priority,
                 'estimate_minutes' => $source->estimate_minutes,
                 'assignee_id' => $activeIds(array_filter([$source->assignee_id]))[0] ?? null,
+                'reviewer_id' => $activeIds(array_filter([$source->reviewer_id]))[0] ?? null,
                 'start_date' => $date->toDateString(),
                 'due_date' => $date->addDays($series->due_offset_days)->toDateString(),
                 'task_status_id' => $this->taskService->defaultStatusId(),
