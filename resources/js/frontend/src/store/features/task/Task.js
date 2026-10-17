@@ -1,0 +1,326 @@
+import ApiCrud from "@/@core/utils/api/ApiCrud";
+import { defineStore } from "pinia";
+import Swal from "sweetalert2";
+
+const api = new ApiCrud({
+  page: 1,
+  paginate: 25,
+  search_data: "",
+  company_id: null,
+  involvement: null,
+  task_status_id: null,
+  priority: null,
+  category: null,
+  due_from: null,
+  due_to: null,
+  completed_from: null,
+  overdue: null,
+  archived: null,
+  root_only: null,
+  sort_by: null,
+  sort_direction: null,
+});
+
+export const TASK_PRIORITIES = [
+  { value: 1, title: "Low", color: "secondary" },
+  { value: 2, title: "Medium", color: "info" },
+  { value: 3, title: "High", color: "warning" },
+  { value: 4, title: "Urgent", color: "error" },
+];
+
+export const priorityColor = (value) =>
+  TASK_PRIORITIES.find((priority) => priority.value === value)?.color ??
+  "secondary";
+
+const CLOSED_CATEGORIES = ["done", "cancelled"];
+
+const emptyForm = {
+  id: null,
+  title: null,
+  description: null,
+  acceptance_criteria: null,
+  company_id: null,
+  branch_id: null,
+  department_id: null,
+  team_id: null,
+  parent_id: null,
+  priority: 2,
+  assignee_id: null,
+  member_ids: [],
+  follower_ids: [],
+  start_date: null,
+  due_date: null,
+  estimate_minutes: null,
+  lock_version: 0,
+};
+
+const toForm = (task) => ({
+  id: task.id,
+  title: task.title,
+  description: task.description ?? null,
+  acceptance_criteria: task.acceptance_criteria ?? null,
+  company_id: task.company_id,
+  branch_id: task.branch_id,
+  department_id: task.department_id,
+  team_id: task.team_id,
+  parent_id: task.parent_id,
+  priority: task.priority?.value ?? 2,
+  assignee_id: task.assignee_id,
+  member_ids: (task.members ?? []).map((member) => member.id),
+  follower_ids: (task.followers ?? []).map((follower) => follower.id),
+  start_date: task.start_date,
+  due_date: task.due_date,
+  estimate_minutes: task.estimate_minutes ?? null,
+  lock_version: task.lock_version,
+});
+
+const askReason = async (title, required) => {
+  const result = await Swal.fire({
+    title,
+    input: "textarea",
+    inputPlaceholder: required ? "Reason (required)" : "Reason (optional)",
+    showCancelButton: true,
+    confirmButtonText: "<span style='color: #ffffff'>Confirm</span>",
+    cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+    confirmButtonColor: "#3085d6",
+    cancelButtonColor: "#d33",
+    inputValidator: (value) =>
+      required && !value?.trim() ? "Please enter a reason." : undefined,
+  });
+
+  return result.isConfirmed ? { reason: result.value?.trim() || null } : null;
+};
+
+const request = async (url, options = {}) => {
+  try {
+    return await $api(url, options);
+  } catch (error) {
+    errorAlert(error.data?.message || "An error occurred.");
+    throw error;
+  }
+};
+
+export const useTaskStore = defineStore("TaskStore", {
+  state: () => ({
+    tasks: {},
+    summary: null,
+    task: null,
+    activities: { data: [], meta: null },
+    assignableEmployees: [],
+    knownEmployees: [],
+    parentOptions: [],
+    isDialogVisible: false,
+    isLoading: false,
+    isTaskLoading: false,
+    search: api.search,
+    form: api.form({ ...emptyForm }),
+  }),
+
+  getters: {
+    dialog: (state) => state.isDialogVisible,
+    getTasks: (state) => state.tasks,
+    employeeOptions: (state) => {
+      const options = new Map();
+      [...state.knownEmployees, ...state.assignableEmployees].forEach(
+        (employee) => options.set(employee.id, employee),
+      );
+
+      return [...options.values()];
+    },
+  },
+
+  actions: {
+    async get(isMethod) {
+      this.isLoading = true;
+      this.fetchSummary();
+      api
+        .all("/task/task", this.tasks, isMethod)
+        .then(({ data }) => {
+          this.tasks = data;
+        })
+        .finally(() => {
+          this.isLoading = false;
+        });
+    },
+
+    async fetchSummary() {
+      const { data } = await api.get("/task/summary", {
+        company_id: this.search.company_id,
+        involvement: this.search.involvement,
+      });
+      this.summary = data.data;
+    },
+
+    resetFilters() {
+      api.reset();
+    },
+
+    async fetchTask(id) {
+      this.isTaskLoading = true;
+      try {
+        const { data } = await api.show(`/task/task/${id}`, {
+          errorHide: true,
+        });
+        this.task = data.data;
+      } catch (error) {
+        this.task = null;
+        throw error;
+      } finally {
+        this.isTaskLoading = false;
+      }
+    },
+
+    async fetchActivities(id, page = 1) {
+      const { data } = await api.show(
+        `/task/task/${id}/activities?page=${page}&paginate=15`,
+      );
+      this.activities = {
+        data: page === 1 ? data.data : [...this.activities.data, ...data.data],
+        meta: data.meta,
+      };
+    },
+
+    async fetchAssignableEmployees(companyId, searchText = "") {
+      if (!companyId) {
+        this.assignableEmployees = [];
+        return;
+      }
+      const { data } = await api.get("/task/assignable-employees", {
+        company_id: companyId,
+        search_data: searchText,
+      });
+      this.assignableEmployees = data.data;
+    },
+
+    async fetchParentOptions(companyId, searchText = "") {
+      if (!companyId) {
+        this.parentOptions = [];
+        return;
+      }
+      const { data } = await api.get("/task/active/tasks", {
+        company_id: companyId,
+        exclude_id: this.form.id,
+        search_data: searchText,
+      });
+      this.parentOptions = data.data;
+    },
+
+    create(defaults = {}) {
+      this.form.reset();
+      Object.assign(this.form, defaults);
+      this.knownEmployees = [];
+      this.isDialogVisible = true;
+    },
+
+    async edit(id) {
+      const { data } = await api.show(`/task/task/${id}`);
+      const task = data.data;
+      this.form.reset();
+      this.form.fill(toForm(task));
+      this.knownEmployees = [
+        task.assignee,
+        ...(task.members ?? []),
+        ...(task.followers ?? []),
+      ].filter(Boolean);
+      this.parentOptions = task.parent ? [task.parent] : [];
+      this.isDialogVisible = true;
+    },
+
+    async store() {
+      this.form
+        .post("/task/task", { showMessage: true })
+        .then(({ data }) => this.afterSave(data.data))
+        .catch(() => {});
+    },
+
+    async update() {
+      this.form
+        .put(`/task/task/${this.form.id}`, { showMessage: true })
+        .then(({ data }) => this.afterSave(data.data))
+        .catch(() => {});
+    },
+
+    afterSave(task) {
+      this.closeDialog();
+      this.get();
+      if (this.task && [task.id, task.parent_id].includes(this.task.id)) {
+        this.refreshTask();
+      }
+    },
+
+    async refreshTask() {
+      if (!this.task) return;
+      await this.fetchTask(this.task.id);
+      await this.fetchActivities(this.task.id);
+    },
+
+    async transition(task, status) {
+      const isReopening =
+        CLOSED_CATEGORIES.includes(task.status?.category) &&
+        !CLOSED_CATEGORIES.includes(status.category);
+      const needsReason = status.category === "cancelled" || isReopening;
+
+      let body = { task_status_id: status.id };
+      if (needsReason) {
+        const answer = await askReason(
+          isReopening ? "Why reopen this task?" : "Why cancel this task?",
+          true,
+        );
+        if (!answer) return;
+        body = { ...body, ...answer };
+      }
+
+      const response = await request(`/task/task/${task.id}/transition`, {
+        method: "POST",
+        body,
+      });
+      succesAlert(response.message);
+      this.task = response.data;
+      this.fetchActivities(task.id);
+      this.get();
+    },
+
+    async archive(task) {
+      const answer = await askReason(`Archive ${task.code}?`, false);
+      if (!answer) return;
+
+      const response = await request(`/task/task/${task.id}`, {
+        method: "DELETE",
+        body: answer,
+      });
+      succesAlert(response.message);
+      this.afterStateChange(response.data);
+    },
+
+    async restore(task) {
+      const response = await request(`/task/task/${task.id}/restore`, {
+        method: "POST",
+      });
+      succesAlert(response.message);
+      this.afterStateChange(response.data);
+    },
+
+    async toggleFollow(task) {
+      const following = task.abilities?.following;
+      const response = await request(`/task/task/${task.id}/follow`, {
+        method: following ? "DELETE" : "POST",
+      });
+      this.task = response.data;
+      this.fetchActivities(task.id);
+    },
+
+    afterStateChange(task) {
+      if (this.task?.id === task.id) {
+        this.task = task;
+        this.fetchActivities(task.id);
+      }
+      this.get();
+    },
+
+    closeDialog() {
+      this.isDialogVisible = false;
+      this.form.reset();
+      this.form.errors.clear();
+    },
+  },
+});

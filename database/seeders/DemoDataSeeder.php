@@ -1,0 +1,25 @@
+<?php
+
+namespace Database\Seeders;
+
+use Illuminate\Database\Seeder;
+use RuntimeException;
+
+/**
+ * Walk-through data for local development and demos. Not part of
+ * DatabaseSeeder; run with `php artisan db:seed --class=DemoDataSeeder`.
+ */
+class DemoDataSeeder extends Seeder
+{
+    public function run(): void
+    {
+        if (app()->isProduction()) {
+            throw new RuntimeException('Demo data must not be seeded in production.');
+        }
+
+        $this->call([
+            TaskStatusSeeder::class,
+            TaskDemoSeeder::class,
+        ]);
+    }
+}

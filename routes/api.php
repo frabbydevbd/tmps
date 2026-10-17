@@ -11,6 +11,8 @@ use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
+use App\Http\Controllers\v1\Task\TaskController;
+use App\Http\Controllers\v1\Task\TaskStatusController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login-sso', [AuthController::class, 'loginWithSSO']);
@@ -72,5 +74,23 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::apiResource('gender', GenderController::class)->middleware('permission:gender');
         Route::get('active/genders', [GenderController::class, 'getActiveGender'])->name('gender.active');
         Route::post('gender/rearrange', [GenderController::class, 'rearrange'])->middleware('permission:gender')->name('gender.rearrange');
+    });
+
+    Route::prefix('task')->group(function () {
+        Route::apiResource('task-status', TaskStatusController::class)->middleware('permission:task-status');
+        Route::get('active/task-statuses', [TaskStatusController::class, 'getActiveTaskStatus'])->middleware('permission:task.access')->name('task-status.active');
+
+        Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
+        Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
+        Route::get('assignable-employees', [TaskController::class, 'assignableEmployees'])->middleware('permission:task.access')->name('task.assignable-employees');
+
+        Route::apiResource('task', TaskController::class)->middleware('permission:task');
+        Route::prefix('task/{task}')->group(function () {
+            Route::post('restore', [TaskController::class, 'restore'])->middleware('permission:task.destroy')->name('task.restore');
+            Route::post('transition', [TaskController::class, 'transition'])->middleware('permission:task.edit')->name('task.transition');
+            Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
+            Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
+            Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');
+        });
     });
 });

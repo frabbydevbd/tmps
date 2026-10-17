@@ -53,6 +53,18 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      task: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      taskStatus: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
     },
   }),
 
@@ -110,6 +122,18 @@ export const usePermissionStore = defineStore({
             delete: false,
           },
           employee: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          task: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          taskStatus: {
             access: false,
             create: false,
             edit: false,
@@ -176,6 +200,19 @@ export const usePermissionStore = defineStore({
             permissions.employee.edit = true;
           if (permission.slug === "employee.destroy")
             permissions.employee.delete = true;
+          if (permission.slug === "task.access") permissions.task.access = true;
+          if (permission.slug === "task.create") permissions.task.create = true;
+          if (permission.slug === "task.edit") permissions.task.edit = true;
+          if (permission.slug === "task.destroy")
+            permissions.task.delete = true;
+          if (permission.slug === "task-status.access")
+            permissions.taskStatus.access = true;
+          if (permission.slug === "task-status.create")
+            permissions.taskStatus.create = true;
+          if (permission.slug === "task-status.edit")
+            permissions.taskStatus.edit = true;
+          if (permission.slug === "task-status.destroy")
+            permissions.taskStatus.delete = true;
         });
 
         this.permissions = permissions;

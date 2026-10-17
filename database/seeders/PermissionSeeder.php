@@ -270,5 +270,67 @@ class PermissionSeeder extends Seeder
             'name' => 'Destroy Employee',
             'slug' => 'employee.destroy',
         ]);
+
+        $taskManage = PermissionGroup::updateOrCreate([
+            'name' => 'Task Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskManage->id,
+            'name' => 'Access All Task',
+            'slug' => 'all.task.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskManage->id,
+            'name' => 'Access Task',
+            'slug' => 'task.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskManage->id,
+            'name' => 'Create Task',
+            'slug' => 'task.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskManage->id,
+            'name' => 'Edit Task',
+            'slug' => 'task.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskManage->id,
+            'name' => 'Archive Task',
+            'slug' => 'task.destroy',
+        ]);
+
+        $taskStatusManage = PermissionGroup::updateOrCreate([
+            'name' => 'Task Status Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskStatusManage->id,
+            'name' => 'Access Task Status',
+            'slug' => 'task-status.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskStatusManage->id,
+            'name' => 'Create Task Status',
+            'slug' => 'task-status.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskStatusManage->id,
+            'name' => 'Edit Task Status',
+            'slug' => 'task-status.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskStatusManage->id,
+            'name' => 'Destroy Task Status',
+            'slug' => 'task-status.destroy',
+        ]);
     }
 }
