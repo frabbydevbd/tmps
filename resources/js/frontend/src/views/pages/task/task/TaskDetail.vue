@@ -2,6 +2,16 @@
 import { usePermissionStore } from "@/store/Permission.js";
 import { priorityColor, useTaskStore } from "@/store/features/task/Task.js";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
+import {
+  avatarColor,
+  dueHint,
+  formatDate,
+  formatDateTime,
+  formatEstimate,
+  initials,
+  subtaskProgress,
+  timeAgo,
+} from "@/views/pages/task/task/taskDisplay.js";
 import { onMounted, watch } from "vue";
 
 const props = defineProps({
@@ -16,30 +26,40 @@ const task = computed(() => taskStore.task);
 const activities = computed(() => taskStore.activities);
 const notFound = ref(false);
 
-const canManage = computed(
-  () => task.value?.abilities?.manage && !task.value?.archived_at,
-);
+const isArchived = computed(() => !!task.value?.archived_at);
+const canManage = computed(() => task.value?.abilities?.manage && !isArchived.value);
 const canTransition = computed(
   () =>
     taskPermission.value?.edit &&
     task.value?.abilities?.transition &&
-    !task.value?.archived_at,
+    !isArchived.value &&
+    task.value?.allowed_statuses?.length,
+);
+const progress = computed(() => subtaskProgress(task.value));
+const due = computed(() => dueHint(task.value));
+const acceptanceItems = computed(() =>
+  (task.value?.acceptance_criteria ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean),
 );
 
-const EVENT_LABELS = {
-  created: "created the task",
-  updated: "updated the task",
-  status_changed: "changed the status",
-  completed: "completed the task",
-  cancelled: "cancelled the task",
-  reopened: "reopened the task",
-  archived: "archived the task",
-  restored: "restored the task",
-  member_added: "added supporting members",
-  member_removed: "removed supporting members",
-  follower_added: "added followers",
-  follower_removed: "removed followers",
+const EVENTS = {
+  created: { label: "created the task", icon: "tabler-plus", color: "primary" },
+  updated: { label: "updated the task", icon: "tabler-edit", color: "info" },
+  status_changed: { label: "changed the status", icon: "tabler-arrows-exchange", color: "primary" },
+  completed: { label: "completed the task", icon: "tabler-circle-check", color: "success" },
+  cancelled: { label: "cancelled the task", icon: "tabler-circle-x", color: "error" },
+  reopened: { label: "reopened the task", icon: "tabler-rotate", color: "warning" },
+  archived: { label: "archived the task", icon: "tabler-archive", color: "secondary" },
+  restored: { label: "restored the task", icon: "tabler-restore", color: "success" },
+  member_added: { label: "added supporting members", icon: "tabler-user-plus", color: "info" },
+  member_removed: { label: "removed supporting members", icon: "tabler-user-minus", color: "secondary" },
+  follower_added: { label: "started following", icon: "tabler-bell", color: "info" },
+  follower_removed: { label: "stopped following", icon: "tabler-bell-off", color: "secondary" },
 };
+const eventOf = (activity) =>
+  EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
 
 const FIELD_LABELS = {
   title: "Title",
@@ -55,22 +75,32 @@ const FIELD_LABELS = {
   parent_id: "Parent task",
   assignee_id: "Assignee",
   task_status_id: "Status",
+  employees: "People",
 };
+const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
-const describeValue = (value) => {
+const describeValue = (field, value) => {
   if (value === null || value === undefined || value === "") return "none";
-  if (typeof value === "object" && value.name) return value.name;
-  if (Array.isArray(value)) return `${value.length} employee(s)`;
-  return String(value).length > 60 ? `${String(value).slice(0, 60)}…` : value;
+  if (Array.isArray(value)) return value.map((item) => item?.name ?? item).join(", ");
+  if (typeof value === "object") return value.name ?? "—";
+  if (field === "priority") return PRIORITY_LABELS[value] ?? value;
+  if (field === "estimate_minutes") return formatEstimate(value);
+  if (field.endsWith("date")) return formatDate(value);
+  const text = String(value);
+
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 };
 
 const describeChanges = (changes) =>
   Object.entries(changes ?? {})
     .filter(([field]) => FIELD_LABELS[field])
-    .map(
-      ([field, change]) =>
-        `${FIELD_LABELS[field]}: ${describeValue(change.from)} → ${describeValue(change.to)}`,
-    );
+    .map(([field, change]) => {
+      if (field === "employees") {
+        return describeValue(field, change.to ?? change.from);
+      }
+
+      return `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`;
+    });
 
 const load = async () => {
   notFound.value = false;
@@ -95,11 +125,13 @@ const addSubtask = () => {
   ];
 };
 
+const copyLink = async () => {
+  await navigator.clipboard?.writeText(window.location.href);
+  succesAlert("Link copied to clipboard.");
+};
+
 const loadMoreActivities = () => {
-  taskStore.fetchActivities(
-    props.taskId,
-    (activities.value.meta?.current_page ?? 1) + 1,
-  );
+  taskStore.fetchActivities(props.taskId, (activities.value.meta?.current_page ?? 1) + 1);
 };
 
 onMounted(load);
@@ -108,168 +140,246 @@ watch(() => props.taskId, load);
 
 <template>
   <div>
-    <div v-if="taskStore.isTaskLoading && !task" class="text-center pa-6">
-      <VProgressCircular :size="40" color="primary" indeterminate />
-    </div>
+    <VCard v-if="taskStore.isTaskLoading && !task">
+      <VSkeletonLoader type="heading, subtitle, paragraph, table-row@3" />
+    </VCard>
 
-    <VAlert v-else-if="notFound" type="warning" variant="tonal">
-      This task does not exist or you do not have access to it.
-      <RouterLink :to="{ name: 'task-task' }">Back to tasks</RouterLink>
-    </VAlert>
+    <VCard v-else-if="notFound" class="text-center pa-10">
+      <VAvatar color="warning" variant="tonal" size="64" class="mb-4">
+        <VIcon icon="tabler-lock-question" size="32" />
+      </VAvatar>
+      <h5 class="text-h5 mb-1">Task unavailable</h5>
+      <p class="text-medium-emphasis mb-4">
+        This task does not exist, or you do not have access to it.
+      </p>
+      <VBtn :to="{ name: 'task-task' }" prepend-icon="tabler-arrow-left">
+        Back to tasks
+      </VBtn>
+    </VCard>
 
     <template v-else-if="task">
       <VCard class="mb-4">
-        <VCardText class="d-flex flex-wrap align-start gap-4">
-          <div class="flex-grow-1">
-            <div class="text-sm text-medium-emphasis mb-1">
-              <RouterLink :to="{ name: 'task-task' }">Tasks</RouterLink>
-              <template v-if="task.parent">
-                /
-                <RouterLink
-                  :to="{ name: 'task-task-id', params: { id: task.parent.id } }"
-                >
-                  {{ task.parent.code }}
-                </RouterLink>
-              </template>
-              / {{ task.code }}
+        <VCardText>
+          <div class="d-flex flex-wrap align-center gap-1 text-body-2 text-medium-emphasis mb-2">
+            <RouterLink :to="{ name: 'task-task' }" class="text-medium-emphasis">Tasks</RouterLink>
+            <template v-if="task.parent">
+              <VIcon icon="tabler-chevron-right" size="14" />
+              <RouterLink
+                :to="{ name: 'task-task-id', params: { id: task.parent.id } }"
+                class="text-medium-emphasis"
+              >
+                {{ task.parent.code }} · {{ task.parent.title }}
+              </RouterLink>
+            </template>
+            <VIcon icon="tabler-chevron-right" size="14" />
+            <span class="text-high-emphasis">{{ task.code }}</span>
+          </div>
+
+          <div class="d-flex flex-wrap align-start gap-4">
+            <div class="flex-grow-1" style="min-inline-size: 0">
+              <h4 class="text-h4 mb-3 text-wrap">{{ task.title }}</h4>
+              <div class="d-flex flex-wrap align-center gap-2">
+                <VMenu v-if="canTransition">
+                  <template #activator="{ props: menuProps }">
+                    <VChip v-bind="menuProps" :color="task.status?.color" variant="tonal" append-icon="tabler-chevron-down">
+                      <VIcon icon="tabler-circle-filled" size="8" start />
+                      {{ task.status?.name }}
+                    </VChip>
+                  </template>
+                  <VList density="compact">
+                    <VListSubheader>Move to</VListSubheader>
+                    <VListItem
+                      v-for="status in task.allowed_statuses"
+                      :key="status.id"
+                      @click="taskStore.transition(task, status)"
+                    >
+                      <template #prepend>
+                        <VIcon icon="tabler-circle-filled" :color="status.color" size="10" class="me-2" />
+                      </template>
+                      <VListItemTitle>{{ status.name }}</VListItemTitle>
+                    </VListItem>
+                  </VList>
+                </VMenu>
+                <VChip v-else :color="task.status?.color" variant="tonal">
+                  <VIcon icon="tabler-circle-filled" size="8" start />
+                  {{ task.status?.name }}
+                </VChip>
+                <VChip :color="priorityColor(task.priority?.value)" variant="tonal">
+                  <VIcon :icon="task.priority?.value >= 4 ? 'tabler-flag-filled' : 'tabler-flag'" size="16" start />
+                  {{ task.priority?.label }}
+                </VChip>
+                <VChip v-if="due" :color="due.color" variant="outlined">
+                  <VIcon icon="tabler-calendar-time" size="16" start />
+                  {{ due.text }}
+                </VChip>
+                <span class="text-body-2 text-medium-emphasis ms-1">
+                  Created by {{ task.createdBy?.name ?? "system" }} {{ timeAgo(task.created_at) }}
+                  · updated {{ timeAgo(task.updated_at) }}
+                </span>
+              </div>
             </div>
-            <h4 class="text-h4 mb-2">{{ task.title }}</h4>
-            <div class="d-flex flex-wrap gap-2">
-              <VChip :color="task.status?.color" variant="tonal">
-                {{ task.status?.name }}
-              </VChip>
-              <VChip :color="priorityColor(task.priority?.value)">
-                {{ task.priority?.label }}
-              </VChip>
-              <VChip v-if="task.is_overdue" color="error" variant="outlined">
-                Overdue
-              </VChip>
-              <VChip v-if="task.archived_at" variant="outlined">Archived</VChip>
+
+            <div class="d-flex align-center gap-2">
+              <VBtn
+                v-if="taskPermission?.edit && canManage"
+                prepend-icon="tabler-edit"
+                @click="taskStore.edit(task.id)"
+              >
+                Edit
+              </VBtn>
+              <VBtn
+                :variant="task.abilities?.following ? 'tonal' : 'outlined'"
+                :prepend-icon="task.abilities?.following ? 'tabler-bell-ringing' : 'tabler-bell'"
+                @click="taskStore.toggleFollow(task)"
+              >
+                {{ task.abilities?.following ? "Following" : "Follow" }}
+              </VBtn>
+              <VMenu location="bottom end">
+                <template #activator="{ props: menuProps }">
+                  <IconBtn v-bind="menuProps">
+                    <VIcon icon="tabler-dots-vertical" />
+                  </IconBtn>
+                </template>
+                <VList density="compact">
+                  <VListItem prepend-icon="tabler-link" title="Copy link" @click="copyLink" />
+                  <VListItem
+                    v-if="taskPermission?.create && !isArchived"
+                    prepend-icon="tabler-subtask"
+                    title="Add subtask"
+                    @click="addSubtask"
+                  />
+                  <VListItem
+                    v-if="taskPermission?.delete && canManage"
+                    prepend-icon="tabler-archive"
+                    title="Archive"
+                    base-color="error"
+                    @click="taskStore.archive(task)"
+                  />
+                </VList>
+              </VMenu>
             </div>
           </div>
 
-          <div class="d-flex flex-wrap gap-2">
-            <VMenu v-if="canTransition && task.allowed_statuses?.length">
-              <template #activator="{ props: menuProps }">
-                <VBtn v-bind="menuProps" append-icon="tabler-chevron-down">
-                  Move to
-                </VBtn>
-              </template>
-              <VList>
-                <VListItem
-                  v-for="status in task.allowed_statuses"
-                  :key="status.id"
-                  @click="taskStore.transition(task, status)"
-                >
-                  <template #prepend>
-                    <VAvatar :color="status.color" size="10" class="me-2" />
-                  </template>
-                  <VListItemTitle>{{ status.name }}</VListItemTitle>
-                </VListItem>
-              </VList>
-            </VMenu>
-            <VBtn
-              v-if="taskPermission?.edit && canManage"
-              variant="outlined"
-              prepend-icon="tabler-edit"
-              @click="taskStore.edit(task.id)"
-            >
-              Edit
-            </VBtn>
-            <VBtn
-              variant="tonal"
-              :prepend-icon="task.abilities?.following ? 'tabler-bell-off' : 'tabler-bell'"
-              @click="taskStore.toggleFollow(task)"
-            >
-              {{ task.abilities?.following ? "Unfollow" : "Follow" }}
-            </VBtn>
-            <VBtn
-              v-if="taskPermission?.delete && canManage"
-              color="error"
-              variant="tonal"
-              prepend-icon="tabler-archive"
-              @click="taskStore.archive(task)"
-            >
-              Archive
-            </VBtn>
-            <VBtn
-              v-if="taskPermission?.delete && task.abilities?.manage && task.archived_at"
-              color="success"
-              variant="tonal"
-              prepend-icon="tabler-restore"
-              @click="taskStore.restore(task)"
-            >
-              Restore
-            </VBtn>
+          <div v-if="progress" class="mt-4">
+            <div class="d-flex justify-space-between text-body-2 mb-1">
+              <span>Subtask progress</span>
+              <span class="text-medium-emphasis">
+                {{ progress.closed }} of {{ progress.total }} closed · {{ progress.percent }}%
+              </span>
+            </div>
+            <VProgressLinear :model-value="progress.percent" color="success" height="8" rounded />
           </div>
         </VCardText>
       </VCard>
 
+      <VAlert v-if="isArchived" type="info" variant="tonal" class="mb-4" icon="tabler-archive">
+        <div class="d-flex flex-wrap align-center gap-2">
+          <span>
+            Archived {{ timeAgo(task.archived_at) }}
+            <template v-if="task.archivedBy">by {{ task.archivedBy.name }}</template>.
+            Archived tasks are read-only.
+          </span>
+          <VSpacer />
+          <VBtn
+            v-if="taskPermission?.delete && task.abilities?.manage"
+            size="small"
+            color="success"
+            prepend-icon="tabler-restore"
+            @click="taskStore.restore(task)"
+          >
+            Restore
+          </VBtn>
+        </div>
+      </VAlert>
+
       <VRow>
         <VCol cols="12" md="8">
-          <VCard title="Details" class="mb-4">
+          <VCard class="mb-4">
+            <VCardItem>
+              <VCardTitle>Description</VCardTitle>
+            </VCardItem>
             <VCardText>
-              <h6 class="text-h6 mb-1">Description</h6>
-              <p class="mb-4" style="white-space: pre-line">
-                {{ task.description || "No description." }}
+              <p v-if="task.description" class="mb-0 text-body-1" style="white-space: pre-line">
+                {{ task.description }}
               </p>
-              <h6 class="text-h6 mb-1">Acceptance criteria</h6>
-              <p class="mb-0" style="white-space: pre-line">
-                {{ task.acceptance_criteria || "None defined." }}
-              </p>
+              <p v-else class="mb-0 text-disabled">No description added.</p>
+            </VCardText>
+            <VDivider />
+            <VCardItem>
+              <VCardTitle>Acceptance criteria</VCardTitle>
+            </VCardItem>
+            <VCardText>
+              <VList v-if="acceptanceItems.length" density="compact" class="pa-0">
+                <VListItem v-for="item in acceptanceItems" :key="item" class="px-0">
+                  <template #prepend>
+                    <VIcon icon="tabler-square-check" color="success" size="20" class="me-2" />
+                  </template>
+                  <VListItemTitle class="text-wrap">{{ item }}</VListItemTitle>
+                </VListItem>
+              </VList>
+              <p v-else class="mb-0 text-disabled">No acceptance criteria defined.</p>
             </VCardText>
           </VCard>
 
           <VCard class="mb-4">
-            <VCardText class="d-flex align-center">
-              <h5 class="text-h5">
-                Subtasks
-                <span class="text-medium-emphasis text-body-1">
-                  ({{ task.subtasks_count - task.open_subtasks_count }}/{{
-                    task.subtasks_count
-                  }}
-                  closed)
-                </span>
-              </h5>
-              <VSpacer />
-              <VBtn
-                v-if="taskPermission?.create && !task.archived_at"
-                size="small"
-                prepend-icon="tabler-plus"
-                @click="addSubtask"
-              >
-                Add subtask
-              </VBtn>
-            </VCardText>
-            <VTable v-if="task.subtasks?.length" density="compact">
-              <tbody>
-                <tr v-for="subtask in task.subtasks" :key="subtask.id">
-                  <td>
-                    <RouterLink
-                      :to="{ name: 'task-task-id', params: { id: subtask.id } }"
+            <VCardItem>
+              <VCardTitle>Subtasks</VCardTitle>
+              <template #append>
+                <VBtn
+                  v-if="taskPermission?.create && !isArchived"
+                  size="small"
+                  variant="tonal"
+                  prepend-icon="tabler-plus"
+                  @click="addSubtask"
+                >
+                  Add subtask
+                </VBtn>
+              </template>
+            </VCardItem>
+            <VList v-if="task.subtasks?.length" class="py-0">
+              <template v-for="(subtask, index) in task.subtasks" :key="subtask.id">
+                <VDivider v-if="index" />
+                <VListItem :to="{ name: 'task-task-id', params: { id: subtask.id } }">
+                  <template #prepend>
+                    <VIcon
+                      :icon="['done'].includes(subtask.status?.category) ? 'tabler-circle-check-filled' : 'tabler-circle'"
+                      :color="subtask.status?.color"
+                      class="me-3"
+                    />
+                  </template>
+                  <VListItemTitle
+                    :class="{ 'text-decoration-line-through text-medium-emphasis': ['done', 'cancelled'].includes(subtask.status?.category) }"
+                  >
+                    {{ subtask.title }}
+                  </VListItemTitle>
+                  <VListItemSubtitle>
+                    {{ subtask.code }} · {{ subtask.status?.name }}
+                    <template v-if="subtask.due_date"> · due {{ formatDate(subtask.due_date) }}</template>
+                    <template v-if="subtask.archived_at"> · archived</template>
+                  </VListItemSubtitle>
+                  <template #append>
+                    <VAvatar
+                      v-if="subtask.assignee"
+                      :color="avatarColor(subtask.assignee.id)"
+                      variant="tonal"
+                      size="30"
                     >
-                      {{ subtask.code }} — {{ subtask.title }}
-                    </RouterLink>
-                    <VChip v-if="subtask.archived_at" size="x-small" class="ms-1">
-                      Archived
-                    </VChip>
-                  </td>
-                  <td>
-                    <VChip size="small" :color="subtask.status?.color" variant="tonal">
-                      {{ subtask.status?.name }}
-                    </VChip>
-                  </td>
-                  <td>{{ subtask.assignee?.name ?? "Unassigned" }}</td>
-                  <td>{{ subtask.due_date ?? "—" }}</td>
-                </tr>
-              </tbody>
-            </VTable>
+                      <span class="text-sm">{{ initials(subtask.assignee.name) }}</span>
+                      <VTooltip activator="parent">{{ subtask.assignee.name }}</VTooltip>
+                    </VAvatar>
+                  </template>
+                </VListItem>
+              </template>
+            </VList>
             <VCardText v-else class="text-disabled pt-0">
-              No subtasks you can see.
+              No subtasks yet. Break larger work into smaller, assignable pieces.
             </VCardText>
           </VCard>
 
-          <VCard title="Activity">
+          <VCard>
+            <VCardItem>
+              <VCardTitle>Activity</VCardTitle>
+            </VCardItem>
             <VCardText>
               <VTimeline
                 v-if="activities.data?.length"
@@ -277,108 +387,143 @@ watch(() => props.taskId, load);
                 align="start"
                 density="compact"
                 truncate-line="both"
+                line-inset="8"
               >
                 <VTimelineItem
                   v-for="activity in activities.data"
                   :key="activity.id"
-                  dot-color="primary"
-                  size="x-small"
+                  :dot-color="eventOf(activity).color"
+                  size="small"
+                  fill-dot
                 >
-                  <div class="d-flex justify-space-between flex-wrap gap-2">
+                  <template #icon>
+                    <VIcon :icon="eventOf(activity).icon" size="14" color="white" />
+                  </template>
+                  <div class="d-flex justify-space-between flex-wrap gap-x-4">
                     <span>
-                      <b>{{ activity.user?.name ?? "System" }}</b>
-                      {{ EVENT_LABELS[activity.event] ?? activity.event }}
+                      <span class="font-weight-medium text-high-emphasis">{{ activity.user?.name ?? "System" }}</span>
+                      {{ eventOf(activity).label }}
                     </span>
-                    <span class="text-sm text-disabled">
-                      {{ new Date(activity.created_at).toLocaleString() }}
+                    <span class="text-caption text-disabled">
+                      {{ timeAgo(activity.created_at) }}
+                      <VTooltip activator="parent">{{ formatDateTime(activity.created_at) }}</VTooltip>
                     </span>
                   </div>
                   <div
                     v-for="line in describeChanges(activity.changes)"
                     :key="line"
-                    class="text-sm text-medium-emphasis"
+                    class="text-body-2 text-medium-emphasis"
                   >
                     {{ line }}
                   </div>
-                  <div v-if="activity.reason" class="text-sm">
-                    Reason: {{ activity.reason }}
-                  </div>
+                  <VSheet v-if="activity.reason" rounded class="bg-var-theme-background text-body-2 pa-2 mt-1">
+                    <VIcon icon="tabler-quote" size="14" class="me-1" />{{ activity.reason }}
+                  </VSheet>
                 </VTimelineItem>
               </VTimeline>
+              <p v-else class="text-disabled mb-0">No activity yet.</p>
               <VBtn
-                v-if="
-                  activities.meta &&
-                  activities.meta.current_page < activities.meta.last_page
-                "
+                v-if="activities.meta && activities.meta.current_page < activities.meta.last_page"
                 variant="text"
+                prepend-icon="tabler-chevron-down"
                 @click="loadMoreActivities"
               >
-                Load more
+                Show older activity
               </VBtn>
             </VCardText>
           </VCard>
         </VCol>
 
         <VCol cols="12" md="4">
-          <VCard title="People" class="mb-4">
+          <VCard class="mb-4">
+            <VCardItem>
+              <VCardTitle>People</VCardTitle>
+            </VCardItem>
             <VCardText>
-              <div class="text-sm text-medium-emphasis">Primary assignee</div>
-              <p class="mb-3">{{ task.assignee?.name ?? "Unassigned" }}</p>
-              <div class="text-sm text-medium-emphasis">Supporting members</div>
-              <p class="mb-3">
+              <div class="text-caption text-medium-emphasis mb-2">PRIMARY ASSIGNEE</div>
+              <div v-if="task.assignee" class="d-flex align-center gap-3 mb-5">
+                <VAvatar :color="avatarColor(task.assignee.id)" variant="tonal" size="38">
+                  <span class="font-weight-medium">{{ initials(task.assignee.name) }}</span>
+                </VAvatar>
+                <div>
+                  <div class="text-body-1 text-high-emphasis">{{ task.assignee.name }}</div>
+                  <div class="text-caption text-medium-emphasis">{{ task.assignee.code }}</div>
+                </div>
+              </div>
+              <div v-else class="d-flex align-center gap-2 text-disabled mb-5">
+                <VIcon icon="tabler-user-off" /> Unassigned
+              </div>
+
+              <div class="text-caption text-medium-emphasis mb-2">
+                SUPPORTING MEMBERS ({{ task.members?.length ?? 0 }})
+              </div>
+              <div class="d-flex flex-wrap gap-2 mb-5">
                 <span v-if="!task.members?.length" class="text-disabled">None</span>
-                <VChip
-                  v-for="member in task.members"
-                  :key="member.id"
-                  size="small"
-                  class="me-1 mb-1"
-                >
+                <VChip v-for="member in task.members" :key="member.id" size="small" pill>
+                  <VAvatar start :color="avatarColor(member.id)" variant="tonal">
+                    <span class="text-caption">{{ initials(member.name) }}</span>
+                  </VAvatar>
                   {{ member.name }}
                 </VChip>
-              </p>
-              <div class="text-sm text-medium-emphasis">Followers</div>
-              <p class="mb-0">
+              </div>
+
+              <div class="text-caption text-medium-emphasis mb-2">
+                FOLLOWERS ({{ task.followers?.length ?? 0 }})
+              </div>
+              <div class="d-flex flex-wrap gap-2">
                 <span v-if="!task.followers?.length" class="text-disabled">None</span>
-                <VChip
-                  v-for="follower in task.followers"
-                  :key="follower.id"
-                  size="small"
-                  variant="outlined"
-                  class="me-1 mb-1"
-                >
+                <VChip v-for="follower in task.followers" :key="follower.id" size="small" pill variant="outlined">
+                  <VAvatar start :color="avatarColor(follower.id)" variant="tonal">
+                    <span class="text-caption">{{ initials(follower.name) }}</span>
+                  </VAvatar>
                   {{ follower.name }}
                 </VChip>
-              </p>
+              </div>
             </VCardText>
           </VCard>
 
-          <VCard title="Schedule & scope">
+          <VCard>
+            <VCardItem>
+              <VCardTitle>Schedule & scope</VCardTitle>
+            </VCardItem>
             <VCardText>
-              <VList density="compact" class="pa-0">
-                <VListItem title="Start date" :subtitle="task.start_date ?? '—'" />
-                <VListItem title="Due date" :subtitle="task.due_date ?? '—'" />
-                <VListItem
-                  title="Estimate"
-                  :subtitle="task.estimate_minutes ? `${task.estimate_minutes} min` : '—'"
-                />
-                <VListItem
-                  v-if="task.completed_at"
-                  title="Completed"
-                  :subtitle="new Date(task.completed_at).toLocaleString()"
-                />
-                <VListItem title="Company" :subtitle="task.company?.name ?? '—'" />
-                <VListItem v-if="task.branch" title="Branch" :subtitle="task.branch.name" />
-                <VListItem
-                  v-if="task.department"
-                  title="Department"
-                  :subtitle="task.department.name"
-                />
-                <VListItem v-if="task.team" title="Team" :subtitle="task.team.name" />
-                <VListItem
-                  title="Created by"
-                  :subtitle="task.createdBy?.name ?? '—'"
-                />
-              </VList>
+              <div class="detail-grid">
+                <VIcon icon="tabler-calendar-event" size="20" class="text-medium-emphasis" />
+                <span class="text-medium-emphasis">Start</span>
+                <span>{{ formatDate(task.start_date) }}</span>
+
+                <VIcon icon="tabler-calendar-due" size="20" class="text-medium-emphasis" />
+                <span class="text-medium-emphasis">Due</span>
+                <span :class="due?.color === 'error' ? 'text-error' : ''">{{ formatDate(task.due_date) }}</span>
+
+                <VIcon icon="tabler-hourglass" size="20" class="text-medium-emphasis" />
+                <span class="text-medium-emphasis">Estimate</span>
+                <span>{{ formatEstimate(task.estimate_minutes) }}</span>
+
+                <template v-if="task.completed_at">
+                  <VIcon icon="tabler-circle-check" size="20" class="text-success" />
+                  <span class="text-medium-emphasis">Completed</span>
+                  <span>{{ formatDateTime(task.completed_at) }}</span>
+                </template>
+              </div>
+              <VDivider class="my-4" />
+              <div class="detail-grid">
+                <VIcon icon="tabler-building" size="20" class="text-medium-emphasis" />
+                <span class="text-medium-emphasis">Company</span>
+                <span>{{ task.company?.name ?? "—" }}</span>
+
+                <VIcon icon="tabler-building-store" size="20" class="text-medium-emphasis" />
+                <span class="text-medium-emphasis">Branch</span>
+                <span>{{ task.branch?.name ?? "—" }}</span>
+
+                <VIcon icon="tabler-sitemap" size="20" class="text-medium-emphasis" />
+                <span class="text-medium-emphasis">Department</span>
+                <span>{{ task.department?.name ?? "—" }}</span>
+
+                <VIcon icon="tabler-users-group" size="20" class="text-medium-emphasis" />
+                <span class="text-medium-emphasis">Team</span>
+                <span>{{ task.team?.name ?? "—" }}</span>
+              </div>
             </VCardText>
           </VCard>
         </VCol>
@@ -387,3 +532,16 @@ watch(() => props.taskId, load);
     </template>
   </div>
 </template>
+
+<style scoped>
+.detail-grid {
+  display: grid;
+  align-items: center;
+  gap: 12px 10px;
+  grid-template-columns: 20px auto 1fr;
+}
+
+.detail-grid > span:nth-child(3n) {
+  text-align: end;
+}
+</style>

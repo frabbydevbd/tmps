@@ -7,8 +7,13 @@ const api = new ApiCrud({
   paginate: 25,
   search_data: "",
   company_id: null,
+  involvement: null,
   task_status_id: null,
   priority: null,
+  category: null,
+  due_from: null,
+  due_to: null,
+  completed_from: null,
   overdue: null,
   archived: null,
   root_only: null,
@@ -98,6 +103,7 @@ const request = async (url, options = {}) => {
 export const useTaskStore = defineStore("TaskStore", {
   state: () => ({
     tasks: {},
+    summary: null,
     task: null,
     activities: { data: [], meta: null },
     assignableEmployees: [],
@@ -126,6 +132,7 @@ export const useTaskStore = defineStore("TaskStore", {
   actions: {
     async get(isMethod) {
       this.isLoading = true;
+      this.fetchSummary();
       api
         .all("/task/task", this.tasks, isMethod)
         .then(({ data }) => {
@@ -134,6 +141,18 @@ export const useTaskStore = defineStore("TaskStore", {
         .finally(() => {
           this.isLoading = false;
         });
+    },
+
+    async fetchSummary() {
+      const { data } = await api.get("/task/summary", {
+        company_id: this.search.company_id,
+        involvement: this.search.involvement,
+      });
+      this.summary = data.data;
+    },
+
+    resetFilters() {
+      api.reset();
     },
 
     async fetchTask(id) {

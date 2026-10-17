@@ -1,6 +1,7 @@
 <script setup>
 import { useCommonStore } from "@/store/Common.js";
 import { TASK_PRIORITIES, useTaskStore } from "@/store/features/task/Task.js";
+import { avatarColor, initials } from "@/views/pages/task/task/taskDisplay.js";
 import { computed, onMounted, watch } from "vue";
 
 const taskStore = useTaskStore();
@@ -37,6 +38,20 @@ const parentOptions = computed(() =>
   })),
 );
 
+const employeeProps = (employee) => ({
+  title: employee.name,
+  subtitle: employee.code,
+});
+
+const estimateHours = computed({
+  get: () =>
+    form.value.estimate_minutes ? +(form.value.estimate_minutes / 60).toFixed(2) : null,
+  set: (hours) => {
+    form.value.estimate_minutes =
+      hours === "" || hours === null ? null : Math.max(1, Math.round(Number(hours) * 60));
+  },
+});
+
 const searchEmployees = debounce((text) => {
   taskStore.fetchAssignableEmployees(form.value.company_id, text ?? "");
 }, 400);
@@ -49,6 +64,10 @@ watch(
   () => [taskStore.dialog, form.value.company_id],
   ([isOpen, companyId], previous) => {
     if (!isOpen) return;
+    if (!companyId && companies.value.length === 1) {
+      form.value.company_id = companies.value[0].id;
+      return;
+    }
     const [wasOpen, previousCompanyId] = previous ?? [];
     if (wasOpen && previousCompanyId && previousCompanyId !== companyId) {
       Object.assign(form.value, {
@@ -82,7 +101,10 @@ onMounted(() => {
     :width="$vuetify.display.smAndDown ? 'auto' : 900"
   >
     <DialogCloseBtn @click="taskStore.closeDialog()" />
-    <v-card :title="form.id ? 'Update Task' : 'Create Task'">
+    <v-card
+      :title="form.id ? 'Edit task' : (form.parent_id ? 'New subtask' : 'New task')"
+      :subtitle="form.id ? undefined : 'Only the title, company and priority are required.'"
+    >
       <v-form
         @submit.prevent="form.id ? taskStore.update() : taskStore.store()"
       >
@@ -101,9 +123,57 @@ onMounted(() => {
                 v-model="form.title"
                 label="Title"
                 placeholder="What needs to be done?"
+                autofocus
                 :error-messages="form.errors.get('title')"
               />
             </v-col>
+            <v-col cols="12" md="8">
+              <AppTextarea
+                v-model="form.description"
+                label="Description"
+                placeholder="Context, links and details that help the assignee"
+                rows="3"
+                auto-grow
+                :error-messages="form.errors.get('description')"
+              />
+            </v-col>
+            <v-col cols="12" md="4">
+              <AppSelect
+                v-model="form.priority"
+                label="Priority"
+                :items="TASK_PRIORITIES"
+                :error-messages="form.errors.get('priority')"
+              >
+                <template #selection="{ item }">
+                  <VIcon icon="tabler-flag" :color="item.raw.color" size="18" class="me-2" />
+                  {{ item.title }}
+                </template>
+                <template #item="{ props: itemProps, item }">
+                  <VListItem v-bind="itemProps">
+                    <template #prepend>
+                      <VIcon icon="tabler-flag" :color="item.raw.color" size="18" class="me-2" />
+                    </template>
+                  </VListItem>
+                </template>
+              </AppSelect>
+            </v-col>
+            <v-col cols="12">
+              <AppTextarea
+                v-model="form.acceptance_criteria"
+                label="Acceptance criteria"
+                placeholder="One criterion per line"
+                rows="2"
+                auto-grow
+                :error-messages="form.errors.get('acceptance_criteria')"
+              />
+            </v-col>
+          </v-row>
+
+          <div class="form-section">
+            <VIcon icon="tabler-building" size="18" />
+            Organization
+          </div>
+          <v-row>
             <v-col cols="12" md="6">
               <AppAutocomplete
                 v-model="form.company_id"
@@ -113,6 +183,8 @@ onMounted(() => {
                 item-title="name"
                 item-value="id"
                 :disabled="!!form.id"
+                :hint="form.id ? 'The company of an existing task cannot change.' : ''"
+                persistent-hint
                 :error-messages="form.errors.get('company_id')"
               />
             </v-col>
@@ -126,6 +198,7 @@ onMounted(() => {
                 item-title="label"
                 item-value="id"
                 :disabled="!form.company_id"
+                no-data-text="No open tasks in this company"
                 :error-messages="form.errors.get('parent_id')"
                 @update:search="searchParents"
               />
@@ -134,10 +207,12 @@ onMounted(() => {
               <AppAutocomplete
                 v-model="form.branch_id"
                 label="Branch"
+                placeholder="Any"
                 clearable
                 :items="branches"
                 item-title="name"
                 item-value="id"
+                :disabled="!form.company_id"
                 :error-messages="form.errors.get('branch_id')"
               />
             </v-col>
@@ -145,10 +220,12 @@ onMounted(() => {
               <AppAutocomplete
                 v-model="form.department_id"
                 label="Department"
+                placeholder="Any"
                 clearable
                 :items="departments"
                 item-title="name"
                 item-value="id"
+                :disabled="!form.company_id"
                 :error-messages="form.errors.get('department_id')"
               />
             </v-col>
@@ -156,21 +233,90 @@ onMounted(() => {
               <AppAutocomplete
                 v-model="form.team_id"
                 label="Team"
+                placeholder="Any"
                 clearable
                 :items="teams"
                 item-title="name"
                 item-value="id"
+                :disabled="!form.company_id"
                 :error-messages="form.errors.get('team_id')"
               />
             </v-col>
-            <v-col cols="12" md="4">
-              <AppSelect
-                v-model="form.priority"
-                label="Priority"
-                :items="TASK_PRIORITIES"
-                :error-messages="form.errors.get('priority')"
+          </v-row>
+
+          <div class="form-section">
+            <VIcon icon="tabler-users" size="18" />
+            People
+          </div>
+          <v-row>
+            <v-col cols="12" md="6">
+              <AppAutocomplete
+                v-model="form.assignee_id"
+                label="Primary assignee"
+                placeholder="Unassigned"
+                clearable
+                :items="employeeOptions"
+                :item-props="employeeProps"
+                item-value="id"
+                :disabled="!form.company_id"
+                no-data-text="No active employees you can assign"
+                :error-messages="form.errors.get('assignee_id')"
+                @update:search="searchEmployees"
+              >
+                <template #prepend-inner>
+                  <VAvatar
+                    v-if="form.assignee_id"
+                    :color="avatarColor(form.assignee_id)"
+                    variant="tonal"
+                    size="24"
+                  >
+                    <span class="text-caption">
+                      {{ initials(employeeOptions.find((e) => e.id === form.assignee_id)?.name) }}
+                    </span>
+                  </VAvatar>
+                  <VIcon v-else icon="tabler-user" size="20" />
+                </template>
+              </AppAutocomplete>
+            </v-col>
+            <v-col cols="12" md="6">
+              <AppAutocomplete
+                v-model="form.member_ids"
+                label="Supporting members"
+                placeholder="Add people who help"
+                multiple
+                chips
+                closable-chips
+                :items="memberOptions"
+                :item-props="employeeProps"
+                item-value="id"
+                :disabled="!form.company_id"
+                :error-messages="form.errors.get('member_ids') || form.errors.get('member_ids.0')"
+                @update:search="searchEmployees"
               />
             </v-col>
+            <v-col cols="12">
+              <AppAutocomplete
+                v-model="form.follower_ids"
+                label="Followers"
+                placeholder="People to keep informed"
+                multiple
+                chips
+                closable-chips
+                :items="employeeOptions"
+                :item-props="employeeProps"
+                item-value="id"
+                :disabled="!form.company_id"
+                :error-messages="form.errors.get('follower_ids')"
+                @update:search="searchEmployees"
+              />
+            </v-col>
+          </v-row>
+
+          <div class="form-section">
+            <VIcon icon="tabler-calendar" size="18" />
+            Schedule
+          </div>
+          <v-row>
             <v-col cols="12" md="4">
               <AppDateTimePicker
                 v-model="form.start_date"
@@ -192,81 +338,20 @@ onMounted(() => {
               />
             </v-col>
             <v-col cols="12" md="4">
-              <AppAutocomplete
-                v-model="form.assignee_id"
-                label="Primary assignee"
-                placeholder="Unassigned"
-                clearable
-                :items="employeeOptions"
-                item-title="name"
-                item-value="id"
-                :disabled="!form.company_id"
-                :error-messages="form.errors.get('assignee_id')"
-                @update:search="searchEmployees"
-              />
-            </v-col>
-            <v-col cols="12" md="8">
-              <AppAutocomplete
-                v-model="form.member_ids"
-                label="Supporting members"
-                multiple
-                chips
-                closable-chips
-                :items="memberOptions"
-                item-title="name"
-                item-value="id"
-                :disabled="!form.company_id"
-                :error-messages="
-                  form.errors.get('member_ids') || form.errors.get('member_ids.0')
-                "
-                @update:search="searchEmployees"
-              />
-            </v-col>
-            <v-col cols="12" md="8">
-              <AppAutocomplete
-                v-model="form.follower_ids"
-                label="Followers"
-                multiple
-                chips
-                closable-chips
-                :items="employeeOptions"
-                item-title="name"
-                item-value="id"
-                :disabled="!form.company_id"
-                :error-messages="form.errors.get('follower_ids')"
-                @update:search="searchEmployees"
-              />
-            </v-col>
-            <v-col cols="12" md="4">
               <AppTextField
-                v-model.number="form.estimate_minutes"
-                label="Estimate (minutes)"
+                v-model="estimateHours"
+                label="Estimate (hours)"
                 type="number"
-                min="1"
+                min="0.25"
+                step="0.25"
+                placeholder="e.g. 4"
                 :error-messages="form.errors.get('estimate_minutes')"
-              />
-            </v-col>
-            <v-col cols="12">
-              <AppTextarea
-                v-model="form.description"
-                label="Description"
-                rows="3"
-                auto-grow
-                :error-messages="form.errors.get('description')"
-              />
-            </v-col>
-            <v-col cols="12">
-              <AppTextarea
-                v-model="form.acceptance_criteria"
-                label="Acceptance criteria"
-                rows="2"
-                auto-grow
-                :error-messages="form.errors.get('acceptance_criteria')"
               />
             </v-col>
           </v-row>
         </v-card-text>
-        <v-card-actions class="justify-end pa-6 pt-0">
+        <VDivider />
+        <v-card-actions class="justify-end px-6 py-4">
           <v-btn variant="outlined" @click="taskStore.closeDialog()">
             Cancel
           </v-btn>
@@ -278,3 +363,19 @@ onMounted(() => {
     </v-card>
   </v-dialog>
 </template>
+
+<style scoped>
+.form-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  margin-block: 24px 12px;
+  padding-block-start: 16px;
+  text-transform: uppercase;
+}
+</style>
