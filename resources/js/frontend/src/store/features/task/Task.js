@@ -11,6 +11,8 @@ const api = new ApiCrud({
   task_status_id: null,
   priority: null,
   category: null,
+  tag: null,
+  blocked: null,
   due_from: null,
   due_to: null,
   completed_from: null,
@@ -48,6 +50,7 @@ const emptyForm = {
   assignee_id: null,
   member_ids: [],
   follower_ids: [],
+  tags: [],
   start_date: null,
   due_date: null,
   estimate_minutes: null,
@@ -68,6 +71,7 @@ const toForm = (task) => ({
   assignee_id: task.assignee_id,
   member_ids: (task.members ?? []).map((member) => member.id),
   follower_ids: (task.followers ?? []).map((follower) => follower.id),
+  tags: (task.tags ?? []).map((tag) => tag.name),
   start_date: task.start_date,
   due_date: task.due_date,
   estimate_minutes: task.estimate_minutes ?? null,
@@ -109,6 +113,7 @@ export const useTaskStore = defineStore("TaskStore", {
     assignableEmployees: [],
     knownEmployees: [],
     parentOptions: [],
+    tagOptions: [],
     isDialogVisible: false,
     isLoading: false,
     isTaskLoading: false,
@@ -203,6 +208,66 @@ export const useTaskStore = defineStore("TaskStore", {
         search_data: searchText,
       });
       this.parentOptions = data.data;
+    },
+
+    async fetchTagOptions(companyId, searchText = "") {
+      const { data } = await api.get("/task/active/tags", {
+        company_id: companyId,
+        search_data: searchText,
+      });
+      this.tagOptions = data.data;
+    },
+
+    // Checklist ------------------------------------------------------------
+    async addChecklistItem(task, title) {
+      await request(`/task/task/${task.id}/checklist`, {
+        method: "POST",
+        body: { title },
+      });
+      await this.refreshTask();
+    },
+
+    async updateChecklistItem(task, item, changes) {
+      await request(`/task/task/${task.id}/checklist/${item.id}`, {
+        method: "PUT",
+        body: changes,
+      });
+      await this.refreshTask();
+    },
+
+    async removeChecklistItem(task, item) {
+      await request(`/task/task/${task.id}/checklist/${item.id}`, {
+        method: "DELETE",
+      });
+      await this.refreshTask();
+    },
+
+    async reorderChecklist(task, itemIds) {
+      await request(`/task/task/${task.id}/checklist/reorder`, {
+        method: "POST",
+        body: { item_ids: itemIds },
+      });
+      await this.refreshTask();
+    },
+
+    // Dependencies -----------------------------------------------------------
+    async addBlocker(task, dependsOnId) {
+      const response = await request(`/task/task/${task.id}/dependencies`, {
+        method: "POST",
+        body: { depends_on_id: dependsOnId },
+      });
+      succesAlert(response.message);
+      this.task = response.data;
+      this.fetchActivities(task.id);
+    },
+
+    async removeBlocker(task, blocker) {
+      const response = await request(
+        `/task/task/${task.id}/dependencies/${blocker.id}`,
+        { method: "DELETE" },
+      );
+      this.task = response.data;
+      this.fetchActivities(task.id);
     },
 
     create(defaults = {}) {

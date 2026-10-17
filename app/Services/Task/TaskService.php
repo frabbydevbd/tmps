@@ -9,6 +9,7 @@ use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
+use App\Models\Task\TaskTag;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -33,7 +34,7 @@ final class TaskService
         $sortDirection = ($data['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
         return Task::with($this->listRelations())
-            ->withCount($this->subtaskCounts())
+            ->withCount($this->progressCounts())
             ->accessible()
             ->dataFilter($data)
             ->orderBy("tasks.{$sortBy}", $sortDirection)
@@ -81,7 +82,8 @@ final class TaskService
 
         $memberIds = array_values(array_unique($data['member_ids'] ?? []));
         $followerIds = array_values(array_unique($data['follower_ids'] ?? []));
-        unset($data['member_ids'], $data['follower_ids'], $data['lock_version']);
+        $tagNames = $data['tags'] ?? [];
+        unset($data['member_ids'], $data['follower_ids'], $data['tags'], $data['lock_version']);
 
         $this->assertAssignableEmployees(
             array_filter([$data['assignee_id'] ?? null, ...$memberIds, ...$followerIds]),
@@ -93,7 +95,7 @@ final class TaskService
             throw new ApiException('No default task status is configured.', 422);
         }
 
-        $task = DB::transaction(function () use ($data, $statusId, $memberIds, $followerIds, $user) {
+        $task = DB::transaction(function () use ($data, $statusId, $memberIds, $followerIds, $tagNames, $user) {
             $task = Task::create([
                 ...$data,
                 'task_status_id' => $statusId,
@@ -103,6 +105,7 @@ final class TaskService
 
             $task->members()->attach($memberIds, ['created_by' => $user->id]);
             $task->followers()->attach($followerIds, ['created_by' => $user->id]);
+            $task->tags()->attach($this->resolveTagIds($task->company_id, $tagNames));
 
             $this->activityService->record($task, 'created');
 
@@ -122,10 +125,15 @@ final class TaskService
             'members:id,name,code,image',
             'followers:id,name,code,image',
             'archivedBy:id,name,image,email',
+            'checklistItems.completedBy:id,name,image,email',
+            'blockedBy' => fn ($query) => $query->accessible()->with('status:id,name,category,color')
+                ->select('tasks.id', 'tasks.code', 'tasks.title', 'tasks.task_status_id', 'tasks.archived_at', 'tasks.due_date'),
+            'blocking' => fn ($query) => $query->accessible()->with('status:id,name,category,color')
+                ->select('tasks.id', 'tasks.code', 'tasks.title', 'tasks.task_status_id', 'tasks.archived_at', 'tasks.due_date'),
             'children' => fn ($query) => $query->accessible()
                 ->with(['status:id,name,category,color', 'assignee:id,name,code,image'])
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
-        ])->loadCount($this->subtaskCounts());
+        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()]);
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
 
@@ -153,8 +161,9 @@ final class TaskService
 
         $memberIds = array_key_exists('member_ids', $data) ? array_values(array_unique($data['member_ids'] ?? [])) : null;
         $followerIds = array_key_exists('follower_ids', $data) ? array_values(array_unique($data['follower_ids'] ?? [])) : null;
+        $tagNames = array_key_exists('tags', $data) ? ($data['tags'] ?? []) : null;
         $expectedVersion = (int) $data['lock_version'];
-        unset($data['member_ids'], $data['follower_ids'], $data['lock_version'], $data['company_id']);
+        unset($data['member_ids'], $data['follower_ids'], $data['tags'], $data['lock_version'], $data['company_id']);
 
         $newEmployeeIds = array_filter([
             ($data['assignee_id'] ?? null) !== $task->assignee_id ? ($data['assignee_id'] ?? null) : null,
@@ -163,7 +172,7 @@ final class TaskService
         ]);
         $this->assertAssignableEmployees($newEmployeeIds, $task->company_id);
 
-        DB::transaction(function () use ($task, $data, $memberIds, $followerIds, $expectedVersion, $user) {
+        DB::transaction(function () use ($task, $data, $memberIds, $followerIds, $tagNames, $expectedVersion, $user) {
             $locked = Task::withoutGlobalScopes()->lockForUpdate()->findOrFail($task->id);
             if ($locked->lock_version !== $expectedVersion) {
                 throw new ApiException('This task was changed by someone else. Reload it and try again.', 409);
@@ -188,6 +197,10 @@ final class TaskService
 
             if ($followerIds !== null) {
                 $this->syncEmployees($task, 'followers', $followerIds, $user);
+            }
+
+            if ($tagNames !== null) {
+                $this->syncTags($task, $tagNames);
             }
         });
 
@@ -273,6 +286,14 @@ final class TaskService
                 throw new ApiException('Complete or cancel all subtasks first.', 422);
             }
 
+            if ($to->category === TaskStatus::CATEGORY_DONE && $locked->checklistItems()->where('is_completed', false)->exists()) {
+                throw new ApiException('Complete all checklist items first.', 422);
+            }
+
+            if ($to->category === TaskStatus::CATEGORY_DONE && $locked->blockedBy()->withoutGlobalScopes()->open()->exists()) {
+                throw new ApiException('This task is blocked by unfinished tasks.', 422);
+            }
+
             if (($to->category === TaskStatus::CATEGORY_CANCELLED || $isReopening) && blank($reason)) {
                 throw new ApiException('A reason is required to cancel or reopen a task.', 422);
             }
@@ -343,6 +364,17 @@ final class TaskService
             }))
             ->select('id', 'code', 'title', 'company_id')
             ->orderByDesc('id')
+            ->limit(50)
+            ->get();
+    }
+
+    public function getAllActiveTag(array $data): Collection
+    {
+        return TaskTag::query()
+            ->when(! empty($data['company_id']), fn (Builder $q) => $q->where('company_id', $data['company_id']))
+            ->when(! empty($data['search_data']), fn (Builder $q) => $q->where('name', 'like', '%'.TaskTag::normalizeName($data['search_data']).'%'))
+            ->select('id', 'name', 'color', 'company_id')
+            ->orderBy('name')
             ->limit(50)
             ->get();
     }
@@ -605,6 +637,40 @@ final class TaskService
     }
 
     /**
+     * Find or create the company's tags for the given names.
+     *
+     * @param  array<int, string>  $names
+     * @return array<int, int>
+     */
+    private function resolveTagIds(int $companyId, array $names): array
+    {
+        return collect($names)
+            ->map(fn (string $name) => TaskTag::normalizeName($name))
+            ->filter()
+            ->unique()
+            ->map(fn (string $name) => TaskTag::withoutGlobalScopes()->firstOrCreate(
+                ['company_id' => $companyId, 'name' => $name],
+                ['color' => TaskTag::colorFor($name)],
+            )->id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, string>  $names
+     */
+    private function syncTags(Task $task, array $names): void
+    {
+        $before = $task->tags()->pluck('name')->all();
+        $task->tags()->sync($this->resolveTagIds($task->company_id, $names));
+        $after = $task->tags()->pluck('name')->all();
+
+        if ($before !== $after) {
+            $this->activityService->record($task, 'tags_changed', ['tags' => ['from' => $before, 'to' => $after]]);
+        }
+    }
+
+    /**
      * Statuses this task may move to from its current status.
      */
     private function allowedStatuses(Task $task): Collection
@@ -627,6 +693,7 @@ final class TaskService
             'company:id,name',
             'status:id,name,category,color',
             'assignee:id,name,code,image',
+            'tags:id,name,color',
             'parent' => fn ($query) => $query->accessible()->select('id', 'code', 'title'),
             'createdBy:id,name,image,email',
             'updatedBy:id,name,image,email',
@@ -634,15 +701,26 @@ final class TaskService
     }
 
     /**
+     * Counts behind subtask figures and Task::progress().
+     *
      * @return array<string, \Closure>
      */
-    private function subtaskCounts(): array
+    private function progressCounts(): array
     {
+        $activeChildren = fn (Builder $q) => $q->withoutGlobalScopes()->whereNull('archived_at');
+        $inCategories = fn (array $categories) => fn (Builder $q) => $activeChildren($q)
+            ->whereHas('status', fn (Builder $sq) => $sq->whereIn('category', $categories));
+
         return [
-            'children as subtasks_count' => fn (Builder $q) => $q->withoutGlobalScopes()->whereNull('archived_at'),
-            'children as open_subtasks_count' => fn (Builder $q) => $q->withoutGlobalScopes()
-                ->whereNull('archived_at')
+            'children as subtasks_count' => $activeChildren,
+            'children as open_subtasks_count' => fn (Builder $q) => $activeChildren($q)
                 ->whereHas('status', fn (Builder $sq) => $sq->whereNotIn('category', TaskStatus::CLOSED_CATEGORIES)),
+            'children as eligible_subtasks_count' => fn (Builder $q) => $activeChildren($q)
+                ->whereHas('status', fn (Builder $sq) => $sq->where('category', '!=', TaskStatus::CATEGORY_CANCELLED)),
+            'children as done_subtasks_count' => $inCategories([TaskStatus::CATEGORY_DONE]),
+            'checklistItems as checklist_items_count',
+            'checklistItems as completed_checklist_items_count' => fn (Builder $q) => $q->where('is_completed', true),
+            'blockedBy as open_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()->open(),
         ];
     }
 }

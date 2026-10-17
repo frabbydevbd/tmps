@@ -11,7 +11,9 @@ use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
+use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
+use App\Http\Controllers\v1\Task\TaskDependencyController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use Illuminate\Support\Facades\Route;
 
@@ -81,6 +83,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('active/task-statuses', [TaskStatusController::class, 'getActiveTaskStatus'])->middleware('permission:task.access')->name('task-status.active');
 
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
+        Route::get('active/tags', [TaskController::class, 'getActiveTag'])->middleware('permission:task.access')->name('task-tag.active');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
         Route::get('assignable-employees', [TaskController::class, 'assignableEmployees'])->middleware('permission:task.access')->name('task.assignable-employees');
 
@@ -91,6 +94,16 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
             Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
             Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');
+
+            Route::middleware('permission:task.edit')->group(function () {
+                Route::post('checklist', [TaskChecklistController::class, 'store'])->name('task.checklist.store');
+                Route::post('checklist/reorder', [TaskChecklistController::class, 'reorder'])->name('task.checklist.reorder');
+                Route::put('checklist/{checklistItem}', [TaskChecklistController::class, 'update'])->name('task.checklist.update');
+                Route::delete('checklist/{checklistItem}', [TaskChecklistController::class, 'destroy'])->name('task.checklist.destroy');
+
+                Route::post('dependencies', [TaskDependencyController::class, 'store'])->name('task.dependency.store');
+                Route::delete('dependencies/{dependsOn}', [TaskDependencyController::class, 'destroy'])->whereNumber('dependsOn')->name('task.dependency.destroy');
+            });
         });
     });
 });

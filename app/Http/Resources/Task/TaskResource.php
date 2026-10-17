@@ -47,6 +47,11 @@ class TaskResource extends JsonResource
                 'title' => $this->parent->title,
             ] : null),
             'assignee' => $this->whenLoaded('assignee', fn () => $this->assignee ? new EmployeeResource($this->assignee) : null),
+            'tags' => $this->whenLoaded('tags', fn () => $this->tags->map(fn ($tag) => [
+                'id' => $tag->id,
+                'name' => $tag->name,
+                'color' => $tag->color,
+            ])->values()),
             'members' => EmployeeResource::collection($this->whenLoaded('members')),
             'followers' => EmployeeResource::collection($this->whenLoaded('followers')),
             'subtasks' => self::collection($this->whenLoaded('children')),
@@ -56,6 +61,16 @@ class TaskResource extends JsonResource
             ),
             'subtasks_count' => $this->when(isset($this->subtasks_count), $this->subtasks_count),
             'open_subtasks_count' => $this->when(isset($this->open_subtasks_count), $this->open_subtasks_count),
+            'progress' => $this->when($this->resource->progress() !== null, fn () => $this->resource->progress()),
+            'checklist' => TaskChecklistItemResource::collection($this->whenLoaded('checklistItems')),
+            'is_blocked' => $this->when(isset($this->open_blockers_count), fn () => $this->open_blockers_count > 0),
+            'open_blockers_count' => $this->when(isset($this->open_blockers_count), $this->open_blockers_count),
+            'blocked_by' => $this->whenLoaded('blockedBy', fn () => $this->dependencySummaries($this->blockedBy)),
+            'blocking' => $this->whenLoaded('blocking', fn () => $this->dependencySummaries($this->blocking)),
+            'hidden_blockers_count' => $this->when(
+                isset($this->all_blockers_count) && $this->relationLoaded('blockedBy'),
+                fn () => $this->all_blockers_count - $this->blockedBy->count(),
+            ),
             'start_date' => $this->start_date?->toDateString(),
             'due_date' => $this->due_date?->toDateString(),
             'estimate_minutes' => $this->when(isset($this->company_id), $this->estimate_minutes),
@@ -71,5 +86,20 @@ class TaskResource extends JsonResource
             'created_at' => $this->when($this->created_at, $this->created_at),
             'updated_at' => $this->when($this->updated_at, $this->updated_at),
         ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function dependencySummaries($tasks): array
+    {
+        return $tasks->map(fn (Task $task) => [
+            'id' => $task->id,
+            'code' => $task->code,
+            'title' => $task->title,
+            'due_date' => $task->due_date?->toDateString(),
+            'status' => $task->status ? new TaskStatusResource($task->status) : null,
+            'is_open' => ! $task->isArchived() && ! $task->status?->isClosed(),
+        ])->values()->all();
     }
 }

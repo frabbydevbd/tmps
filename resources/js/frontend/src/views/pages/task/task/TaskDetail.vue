@@ -1,6 +1,8 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
 import { priorityColor, useTaskStore } from "@/store/features/task/Task.js";
+import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
+import TaskDependenciesCard from "@/views/pages/task/task/TaskDependenciesCard.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
 import {
   avatarColor,
@@ -9,7 +11,6 @@ import {
   formatDateTime,
   formatEstimate,
   initials,
-  subtaskProgress,
   timeAgo,
 } from "@/views/pages/task/task/taskDisplay.js";
 import { onMounted, watch } from "vue";
@@ -35,7 +36,16 @@ const canTransition = computed(
     !isArchived.value &&
     task.value?.allowed_statuses?.length,
 );
-const progress = computed(() => subtaskProgress(task.value));
+const progress = computed(() =>
+  task.value?.progress?.total ? task.value.progress : null,
+);
+const canEditChecklist = computed(
+  () => taskPermission.value?.edit && task.value?.abilities?.transition && !isArchived.value,
+);
+const canEditDependencies = computed(() => taskPermission.value?.edit && canManage.value);
+const openBlockers = computed(() =>
+  (task.value?.blocked_by ?? []).filter((blocker) => blocker.is_open),
+);
 const due = computed(() => dueHint(task.value));
 const acceptanceItems = computed(() =>
   (task.value?.acceptance_criteria ?? "")
@@ -57,6 +67,14 @@ const EVENTS = {
   member_removed: { label: "removed supporting members", icon: "tabler-user-minus", color: "secondary" },
   follower_added: { label: "started following", icon: "tabler-bell", color: "info" },
   follower_removed: { label: "stopped following", icon: "tabler-bell-off", color: "secondary" },
+  checklist_item_added: { label: "added a checklist item", icon: "tabler-list-check", color: "info" },
+  checklist_item_completed: { label: "ticked off a checklist item", icon: "tabler-checkbox", color: "success" },
+  checklist_item_reopened: { label: "unticked a checklist item", icon: "tabler-square", color: "warning" },
+  checklist_item_renamed: { label: "renamed a checklist item", icon: "tabler-pencil", color: "info" },
+  checklist_item_removed: { label: "removed a checklist item", icon: "tabler-list-details", color: "secondary" },
+  tags_changed: { label: "changed the tags", icon: "tabler-tags", color: "info" },
+  dependency_added: { label: "added a blocker", icon: "tabler-lock", color: "warning" },
+  dependency_removed: { label: "removed a blocker", icon: "tabler-lock-open", color: "success" },
 };
 const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -76,12 +94,18 @@ const FIELD_LABELS = {
   assignee_id: "Assignee",
   task_status_id: "Status",
   employees: "People",
+  checklist_item: "Item",
+  tags: "Tags",
+  depends_on: "Task",
 };
+const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on"];
 const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
 const describeValue = (field, value) => {
   if (value === null || value === undefined || value === "") return "none";
-  if (Array.isArray(value)) return value.map((item) => item?.name ?? item).join(", ");
+  if (Array.isArray(value)) {
+    return value.length ? value.map((item) => item?.name ?? item).join(", ") : "none";
+  }
   if (typeof value === "object") return value.name ?? "—";
   if (field === "priority") return PRIORITY_LABELS[value] ?? value;
   if (field === "estimate_minutes") return formatEstimate(value);
@@ -95,7 +119,7 @@ const describeChanges = (changes) =>
   Object.entries(changes ?? {})
     .filter(([field]) => FIELD_LABELS[field])
     .map(([field, change]) => {
-      if (field === "employees") {
+      if (SINGLE_VALUE_FIELDS.includes(field) && !(change.from && change.to)) {
         return describeValue(field, change.to ?? change.from);
       }
 
@@ -260,17 +284,65 @@ watch(() => props.taskId, load);
             </div>
           </div>
 
+          <div v-if="task.tags?.length" class="d-flex flex-wrap gap-1 mt-3">
+            <VChip
+              v-for="tag in task.tags"
+              :key="tag.id"
+              size="small"
+              :color="tag.color"
+              variant="tonal"
+              prepend-icon="tabler-tag"
+              :to="{ name: 'task-task', query: { tag: tag.name } }"
+            >
+              {{ tag.name }}
+            </VChip>
+          </div>
+
           <div v-if="progress" class="mt-4">
             <div class="d-flex justify-space-between text-body-2 mb-1">
-              <span>Subtask progress</span>
+              <span>
+                Progress
+                <VIcon icon="tabler-info-circle" size="16" class="text-disabled" />
+                <VTooltip activator="parent" location="top" max-width="320">
+                  Done subtasks and ticked checklist items, out of all subtasks (except
+                  cancelled or archived) and checklist items.
+                </VTooltip>
+              </span>
               <span class="text-medium-emphasis">
-                {{ progress.closed }} of {{ progress.total }} closed · {{ progress.percent }}%
+                {{ progress.completed }} of {{ progress.total }} · {{ progress.percent }}%
               </span>
             </div>
-            <VProgressLinear :model-value="progress.percent" color="success" height="8" rounded />
+            <VProgressLinear
+              :model-value="progress.percent"
+              :color="progress.percent === 100 ? 'success' : 'primary'"
+              height="8"
+              rounded
+            />
           </div>
         </VCardText>
       </VCard>
+
+      <VAlert
+        v-if="task.is_blocked && !isArchived"
+        type="warning"
+        variant="tonal"
+        class="mb-4"
+        icon="tabler-lock"
+      >
+        <div class="font-weight-medium mb-1">
+          Blocked by {{ task.open_blockers_count }} unfinished task{{ task.open_blockers_count === 1 ? "" : "s" }}
+        </div>
+        <div v-for="blocker in openBlockers" :key="blocker.id" class="text-body-2">
+          <RouterLink :to="{ name: 'task-task-id', params: { id: blocker.id } }">
+            {{ blocker.code }} · {{ blocker.title }}
+          </RouterLink>
+          — {{ blocker.status?.name }}
+        </div>
+        <div v-if="task.hidden_blockers_count" class="text-body-2">
+          and {{ task.hidden_blockers_count }} you do not have access to.
+        </div>
+        <div class="text-body-2 mt-1">It can be worked on, but not marked done until these close.</div>
+      </VAlert>
 
       <VAlert v-if="isArchived" type="info" variant="tonal" class="mb-4" icon="tabler-archive">
         <div class="d-flex flex-wrap align-center gap-2">
@@ -320,6 +392,8 @@ watch(() => props.taskId, load);
               <p v-else class="mb-0 text-disabled">No acceptance criteria defined.</p>
             </VCardText>
           </VCard>
+
+          <TaskChecklistCard :task="task" :editable="!!canEditChecklist" class="mb-4" />
 
           <VCard class="mb-4">
             <VCardItem>
@@ -481,6 +555,8 @@ watch(() => props.taskId, load);
               </div>
             </VCardText>
           </VCard>
+
+          <TaskDependenciesCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
 
           <VCard>
             <VCardItem>

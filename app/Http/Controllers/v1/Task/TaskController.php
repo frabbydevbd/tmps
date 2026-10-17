@@ -111,6 +111,16 @@ class TaskController extends Controller
         return TaskResource::collection($data);
     }
 
+    public function getActiveTag(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'company_id' => 'nullable|integer',
+            'search_data' => 'nullable|string|max:50',
+        ]);
+
+        return successResponse($this->service->getAllActiveTag($filters));
+    }
+
     public function assignableEmployees(Request $request): ResourceCollection|JsonResponse
     {
         $filters = $request->validate([

@@ -138,6 +138,47 @@ class Task extends Model
             ->withTimestamps();
     }
 
+    public function checklistItems(): HasMany
+    {
+        return $this->hasMany(TaskChecklistItem::class)->orderBy('display_order')->orderBy('id');
+    }
+
+    /**
+     * Tasks that must finish before this one.
+     */
+    public function blockedBy(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'task_dependencies', 'task_id', 'depends_on_id')
+            ->withPivot('created_by')
+            ->withTimestamps();
+    }
+
+    /**
+     * Tasks waiting for this one.
+     */
+    public function blocking(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'task_dependencies', 'depends_on_id', 'task_id')
+            ->withPivot('created_by')
+            ->withTimestamps();
+    }
+
+    /**
+     * Limit a task query to unfinished work: not archived and not done/cancelled.
+     */
+    public function scopeOpen(Builder $query): void
+    {
+        $query->whereNull($query->qualifyColumn('archived_at'))
+            ->whereHas('status', fn (Builder $q) => $q->whereNotIn('category', TaskStatus::CLOSED_CATEGORIES));
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(TaskTag::class, 'task_tag')
+            ->withoutGlobalScope('company')
+            ->orderBy('name');
+    }
+
     public function activities(): HasMany
     {
         return $this->hasMany(TaskActivity::class);
@@ -153,6 +194,34 @@ class Task extends Model
         return $this->accessible()
             ->where($this->qualifyColumn($field ?? $this->getRouteKeyName()), $value)
             ->firstOrFail();
+    }
+
+    /**
+     * Progress = completed units / eligible units, where units are direct
+     * subtasks (excluding archived and cancelled ones; done ones count as
+     * completed) plus checklist items. A done task is always 100%. Returns
+     * null unless the counts from TaskService::progressCounts() are loaded.
+     *
+     * @return array{percent: int, completed: int, total: int}|null
+     */
+    public function progress(): ?array
+    {
+        if (! isset($this->eligible_subtasks_count, $this->checklist_items_count)) {
+            return null;
+        }
+
+        $total = $this->eligible_subtasks_count + $this->checklist_items_count;
+        $completed = ($this->done_subtasks_count ?? 0) + ($this->completed_checklist_items_count ?? 0);
+
+        if ($this->status?->category === TaskStatus::CATEGORY_DONE) {
+            return ['percent' => 100, 'completed' => $total, 'total' => $total];
+        }
+
+        return [
+            'percent' => $total ? (int) floor($completed * 100 / $total) : 0,
+            'completed' => $completed,
+            'total' => $total,
+        ];
     }
 
     public static function codeFor(int $id): string
@@ -272,6 +341,15 @@ class Task extends Model
 
             if (! empty($data['created_by'])) {
                 $q->where('tasks.created_by', $data['created_by']);
+            }
+
+            if (! empty($data['tag'])) {
+                $tags = array_map(fn ($tag) => TaskTag::normalizeName((string) $tag), (array) $data['tag']);
+                $q->whereHas('tags', fn (Builder $sq) => $sq->whereIn('task_tags.name', $tags));
+            }
+
+            if (! empty($data['blocked'])) {
+                $q->whereHas('blockedBy', fn (Builder $sq) => $sq->withoutGlobalScopes()->open());
             }
 
             if (! empty($data['root_only'])) {
