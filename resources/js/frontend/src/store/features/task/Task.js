@@ -55,7 +55,14 @@ const emptyForm = {
   due_date: null,
   estimate_minutes: null,
   lock_version: 0,
+  checklist: [],
+  subtasks: [],
+  template_id: null,
+  request_id: null,
 };
+
+const newRequestId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 const toForm = (task) => ({
   id: task.id,
@@ -114,6 +121,9 @@ export const useTaskStore = defineStore("TaskStore", {
     knownEmployees: [],
     parentOptions: [],
     tagOptions: [],
+    templateOptions: [],
+    draftTemplateName: null,
+    selectedIds: [],
     isDialogVisible: false,
     isLoading: false,
     isTaskLoading: false,
@@ -272,14 +282,75 @@ export const useTaskStore = defineStore("TaskStore", {
 
     create(defaults = {}) {
       this.form.reset();
-      Object.assign(this.form, defaults);
+      Object.assign(this.form, defaults, { request_id: newRequestId() });
       this.knownEmployees = [];
+      this.draftTemplateName = null;
       this.isDialogVisible = true;
+    },
+
+    async fetchTemplateOptions(companyId) {
+      const { data } = await api.get("/task/active/task-templates", {
+        company_id: companyId,
+      });
+      this.templateOptions = data.data;
+    },
+
+    async createFromTemplate(template, companyId) {
+      const { data } = await api.get(`/task/task-template/${template.id}/draft`, {
+        company_id: companyId,
+      });
+      const { template_name: templateName, ...draft } = data.data;
+      this.create(draft);
+      this.draftTemplateName = templateName;
+    },
+
+    async duplicate(task, options) {
+      const response = await request(`/task/task/${task.id}/duplicate`, {
+        method: "POST",
+        body: { ...options, request_id: newRequestId() },
+      });
+      succesAlert(response.message);
+      this.get();
+
+      return response.data;
+    },
+
+    async saveAsTemplate(task) {
+      const result = await Swal.fire({
+        title: "Save as template",
+        input: "text",
+        inputValue: task.title,
+        inputLabel: "Template name",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Save</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#3085d6",
+        cancelButtonColor: "#d33",
+        inputValidator: (value) => (!value?.trim() ? "Please enter a name." : undefined),
+      });
+      if (!result.isConfirmed) return;
+
+      const response = await request(`/task/task/${task.id}/save-as-template`, {
+        method: "POST",
+        body: { name: result.value.trim() },
+      });
+      succesAlert(`${response.message} It now appears under "New task → From template".`);
+    },
+
+    async bulk(payload) {
+      const response = await request("/task/bulk", {
+        method: "POST",
+        body: { task_ids: this.selectedIds, ...payload },
+      });
+      this.get();
+
+      return response;
     },
 
     async edit(id) {
       const { data } = await api.show(`/task/task/${id}`);
       const task = data.data;
+      this.draftTemplateName = null;
       this.form.reset();
       this.form.fill(toForm(task));
       this.knownEmployees = [

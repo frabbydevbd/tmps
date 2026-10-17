@@ -10,11 +10,14 @@ use App\Models\Organization\Team;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\Task\TaskTag;
+use App\Models\Task\TaskTemplate;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 final class TaskService
 {
@@ -69,50 +72,178 @@ final class TaskService
         ];
     }
 
+    /**
+     * Create a task, optionally with checklist items, first-level subtasks and
+     * a template as its origin. A repeated request_id returns the task the
+     * first request created instead of creating another one.
+     */
     public function storeTask(array $data): Task
     {
         $data = $this->normalizeIds($data);
-        $user = auth('api')->user();
-        $this->assertOrganizationAccessible($data, $user);
 
-        $parent = $this->resolveParent($data['parent_id'] ?? null, $data['company_id']);
-        if ($parent && $this->depthOf($parent) + 1 > Task::MAX_DEPTH) {
-            throw new ApiException('Subtasks can be nested at most '.Task::MAX_DEPTH.' levels deep.', 422);
-        }
+        return $this->once($data['request_id'] ?? null, 'store', function () use ($data) {
+            $user = auth('api')->user();
+            $this->assertOrganizationAccessible($data, $user);
 
-        $memberIds = array_values(array_unique($data['member_ids'] ?? []));
-        $followerIds = array_values(array_unique($data['follower_ids'] ?? []));
-        $tagNames = $data['tags'] ?? [];
-        unset($data['member_ids'], $data['follower_ids'], $data['tags'], $data['lock_version']);
+            $checklist = array_values(array_filter(array_map('trim', $data['checklist'] ?? [])));
+            $subtasks = $data['subtasks'] ?? [];
+            $template = $this->resolveTemplate($data['template_id'] ?? null, $data['company_id']);
 
-        $this->assertAssignableEmployees(
-            array_filter([$data['assignee_id'] ?? null, ...$memberIds, ...$followerIds]),
-            $data['company_id']
-        );
+            $parent = $this->resolveParent($data['parent_id'] ?? null, $data['company_id']);
+            $depth = $parent ? $this->depthOf($parent) + 1 : 1;
+            if ($depth + ($subtasks ? 1 : 0) > Task::MAX_DEPTH) {
+                throw new ApiException('Subtasks can be nested at most '.Task::MAX_DEPTH.' levels deep.', 422);
+            }
 
-        $statusId = TaskStatus::where('is_default', true)->where('is_active', true)->value('id');
-        if (! $statusId) {
-            throw new ApiException('No default task status is configured.', 422);
-        }
+            $memberIds = array_values(array_unique($data['member_ids'] ?? []));
+            $followerIds = array_values(array_unique($data['follower_ids'] ?? []));
+            $tagNames = $data['tags'] ?? [];
+            unset($data['member_ids'], $data['follower_ids'], $data['tags'], $data['lock_version'],
+                $data['checklist'], $data['subtasks'], $data['template_id'], $data['request_id']);
 
-        $task = DB::transaction(function () use ($data, $statusId, $memberIds, $followerIds, $tagNames, $user) {
-            $task = Task::create([
-                ...$data,
-                'task_status_id' => $statusId,
-                'origin_type' => Task::ORIGIN_MANUAL,
-            ]);
-            $task->forceFill(['code' => Task::codeFor($task->id)])->saveQuietly();
+            $this->assertAssignableEmployees(
+                array_filter([$data['assignee_id'] ?? null, ...$memberIds, ...$followerIds, ...array_column($subtasks, 'assignee_id')]),
+                $data['company_id']
+            );
 
-            $task->members()->attach($memberIds, ['created_by' => $user->id]);
-            $task->followers()->attach($followerIds, ['created_by' => $user->id]);
-            $task->tags()->attach($this->resolveTagIds($task->company_id, $tagNames));
+            $statusId = $this->defaultStatusId();
 
-            $this->activityService->record($task, 'created');
+            $task = DB::transaction(function () use ($data, $statusId, $memberIds, $followerIds, $tagNames, $checklist, $subtasks, $template, $user) {
+                $task = $this->createTaskRecord([
+                    ...$data,
+                    'task_status_id' => $statusId,
+                    'origin_type' => $template ? TaskTemplate::ORIGIN : Task::ORIGIN_MANUAL,
+                    'origin_id' => $template?->id,
+                ]);
 
-            return $task;
+                $task->members()->attach($memberIds, ['created_by' => $user->id]);
+                $task->followers()->attach($followerIds, ['created_by' => $user->id]);
+                $task->tags()->attach($this->resolveTagIds($task->company_id, $tagNames));
+                $this->createChecklist($task, $checklist);
+
+                foreach ($subtasks as $subtask) {
+                    $this->createTaskRecord([
+                        'company_id' => $task->company_id,
+                        'branch_id' => $task->branch_id,
+                        'department_id' => $task->department_id,
+                        'team_id' => $task->team_id,
+                        'parent_id' => $task->id,
+                        'title' => $subtask['title'],
+                        'priority' => $subtask['priority'] ?? $task->priority,
+                        'estimate_minutes' => $subtask['estimate_minutes'] ?? null,
+                        'due_date' => $subtask['due_date'] ?? null,
+                        'assignee_id' => isset($subtask['assignee_id']) ? (int) $subtask['assignee_id'] : null,
+                        'task_status_id' => $statusId,
+                        'origin_type' => $task->origin_type,
+                        'origin_id' => $task->origin_id,
+                    ]);
+                }
+
+                return $task;
+            });
+
+            return $this->showTask($task);
         });
+    }
 
-        return $this->showTask($task);
+    /**
+     * Copy a task next to the original with the chosen parts. People who are
+     * no longer assignable are left out and counted in skipped_people.
+     *
+     * @param  array{title?: string|null, include_subtasks?: bool, include_checklist?: bool, include_assignees?: bool, include_followers?: bool, include_tags?: bool, include_dates?: bool, include_dependencies?: bool, request_id?: string|null}  $options
+     */
+    public function duplicateTask(Task $source, array $options): Task
+    {
+        return $this->once($options['request_id'] ?? null, "duplicate:{$source->id}", function () use ($source, $options) {
+            $this->assertOrganizationAccessible([
+                'company_id' => $source->company_id,
+                'branch_id' => $source->branch_id,
+            ], auth('api')->user());
+
+            $parentId = $source->parent_id
+                && Task::accessible()->whereKey($source->parent_id)->whereNull('archived_at')->exists()
+                ? $source->parent_id
+                : null;
+            $statusId = $this->defaultStatusId();
+            $skippedPeople = 0;
+
+            $copy = DB::transaction(function () use ($source, $options, $parentId, $statusId, &$skippedPeople) {
+                $title = $options['title'] ?? null;
+                $copy = $this->copyTask($source, $parentId, $options, $statusId, $title ?: Str::limit('Copy of '.$source->title, 255, ''), $skippedPeople);
+
+                if (! empty($options['include_dependencies'])) {
+                    $blockerIds = $source->blockedBy()->withoutGlobalScopes()->whereNull('tasks.archived_at')->pluck('tasks.id');
+                    $copy->blockedBy()->attach($blockerIds, ['created_by' => auth('api')->id()]);
+                }
+
+                $this->activityService->record($source, 'duplicated', ['copy' => ['to' => ['id' => $copy->id, 'name' => $copy->code]]]);
+
+                return $copy;
+            });
+
+            $copy = $this->showTask($copy);
+            $copy->skippedPeople = $skippedPeople;
+
+            return $copy;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $options
+     */
+    private function copyTask(Task $original, ?int $parentId, array $options, int $statusId, string $title, int &$skippedPeople): Task
+    {
+        $assignable = function (array $employeeIds) use ($original, &$skippedPeople): array {
+            $employeeIds = array_values(array_filter($employeeIds));
+            $allowed = $employeeIds
+                ? $this->assignableEmployeeQuery($original->company_id)->whereIn('id', $employeeIds)->pluck('id')->all()
+                : [];
+            $skippedPeople += count($employeeIds) - count($allowed);
+
+            return $allowed;
+        };
+
+        $withPeople = ! empty($options['include_assignees']);
+        $assigneeId = $withPeople ? ($assignable([$original->assignee_id])[0] ?? null) : null;
+
+        $copy = $this->createTaskRecord([
+            'company_id' => $original->company_id,
+            'branch_id' => $original->branch_id,
+            'department_id' => $original->department_id,
+            'team_id' => $original->team_id,
+            'parent_id' => $parentId,
+            'title' => $title,
+            'description' => $original->description,
+            'acceptance_criteria' => $original->acceptance_criteria,
+            'priority' => $original->priority,
+            'estimate_minutes' => $original->estimate_minutes,
+            'start_date' => ! empty($options['include_dates']) ? $original->start_date : null,
+            'due_date' => ! empty($options['include_dates']) ? $original->due_date : null,
+            'assignee_id' => $assigneeId,
+            'task_status_id' => $statusId,
+            'origin_type' => Task::ORIGIN_DUPLICATE,
+            'origin_id' => $original->id,
+        ]);
+
+        $userId = auth('api')->id();
+        if ($withPeople) {
+            $copy->members()->attach($assignable($original->members()->pluck('employees.id')->all()), ['created_by' => $userId]);
+        }
+        if (! empty($options['include_followers'])) {
+            $copy->followers()->attach($assignable($original->followers()->pluck('employees.id')->all()), ['created_by' => $userId]);
+        }
+        if (! empty($options['include_tags'])) {
+            $copy->tags()->attach($original->tags()->pluck('task_tags.id'));
+        }
+        if (! empty($options['include_checklist'])) {
+            $this->createChecklist($copy, $original->checklistItems()->pluck('title')->all());
+        }
+        if (! empty($options['include_subtasks'])) {
+            $original->children()->accessible()->whereNull('tasks.archived_at')->orderBy('tasks.id')->get()
+                ->each(fn (Task $child) => $this->copyTask($child, $copy->id, $options, $statusId, $child->title, $skippedPeople));
+        }
+
+        return $copy;
     }
 
     public function showTask(Task $task): Task
@@ -205,6 +336,34 @@ final class TaskService
         });
 
         return $this->showTask($task->refresh());
+    }
+
+    /**
+     * Update only the given fields, keeping everything else as it is now.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    public function applyChanges(Task $task, array $changes): Task
+    {
+        $task->refresh();
+
+        return $this->updateTask([
+            'title' => $task->title,
+            'description' => $task->description,
+            'acceptance_criteria' => $task->acceptance_criteria,
+            'company_id' => $task->company_id,
+            'branch_id' => $task->branch_id,
+            'department_id' => $task->department_id,
+            'team_id' => $task->team_id,
+            'parent_id' => $task->parent_id,
+            'priority' => $task->priority,
+            'assignee_id' => $task->assignee_id,
+            'start_date' => $task->start_date?->toDateString(),
+            'due_date' => $task->due_date?->toDateString(),
+            'estimate_minutes' => $task->estimate_minutes,
+            'lock_version' => $task->lock_version,
+            ...$changes,
+        ], $task);
     }
 
     public function archiveTask(Task $task, ?string $reason): Task
@@ -397,11 +556,97 @@ final class TaskService
     }
 
     /**
+     * Insert a task, give it its code and record its creation.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function createTaskRecord(array $attributes): Task
+    {
+        $task = Task::create($attributes);
+        $task->forceFill(['code' => Task::codeFor($task->id)])->saveQuietly();
+        $this->activityService->record($task, 'created', $task->origin_type !== Task::ORIGIN_MANUAL
+            ? ['origin' => ['to' => ['type' => $task->origin_type, 'id' => $task->origin_id]]]
+            : null);
+
+        return $task;
+    }
+
+    /**
+     * @param  array<int, string>  $titles
+     */
+    private function createChecklist(Task $task, array $titles): void
+    {
+        foreach (array_values($titles) as $index => $title) {
+            $task->checklistItems()->create(['title' => $title, 'display_order' => $index + 1]);
+        }
+    }
+
+    private function defaultStatusId(): int
+    {
+        $statusId = TaskStatus::where('is_default', true)->where('is_active', true)->value('id');
+        if (! $statusId) {
+            throw new ApiException('No default task status is configured.', 422);
+        }
+
+        return $statusId;
+    }
+
+    private function resolveTemplate(?int $templateId, int $companyId): ?TaskTemplate
+    {
+        if (! $templateId) {
+            return null;
+        }
+
+        $template = TaskTemplate::active()->availableFor($companyId)->find($templateId);
+        if (! $template) {
+            throw new ApiException('The selected template is not available for this company.', 422);
+        }
+
+        return $template;
+    }
+
+    /**
+     * Run a create operation at most once per user and request id. A retry
+     * returns the record the first attempt created; a retry that arrives while
+     * the first attempt is still running is rejected.
+     *
+     * @param  \Closure(): Task  $create
+     */
+    private function once(?string $requestId, string $scope, \Closure $create): Task
+    {
+        if (! $requestId) {
+            return $create();
+        }
+
+        $key = "task-request:{$scope}:".auth('api')->id().":{$requestId}";
+        if (! Cache::add($key, 0, now()->addMinutes(10))) {
+            $existing = ($taskId = Cache::get($key)) ? Task::accessible()->find($taskId) : null;
+            if (! $existing) {
+                throw new ApiException('This request is already being processed.', 409);
+            }
+
+            return $this->showTask($existing);
+        }
+
+        try {
+            $task = $create();
+        } catch (\Throwable $exception) {
+            Cache::forget($key);
+
+            throw $exception;
+        }
+
+        Cache::put($key, $task->id, now()->addMinutes(10));
+
+        return $task;
+    }
+
+    /**
      * Cast incoming ID fields to integers so comparisons with stored values are exact.
      */
     private function normalizeIds(array $data): array
     {
-        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id'] as $field) {
+        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'template_id'] as $field) {
             if (array_key_exists($field, $data)) {
                 $data[$field] = $data[$field] === null ? null : (int) $data[$field];
             }

@@ -3,6 +3,7 @@ import { usePermissionStore } from "@/store/Permission.js";
 import { priorityColor, useTaskStore } from "@/store/features/task/Task.js";
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
 import TaskDependenciesCard from "@/views/pages/task/task/TaskDependenciesCard.vue";
+import TaskDuplicateDialog from "@/views/pages/task/task/TaskDuplicateDialog.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
 import {
   avatarColor,
@@ -26,6 +27,8 @@ const taskStore = useTaskStore();
 const task = computed(() => taskStore.task);
 const activities = computed(() => taskStore.activities);
 const notFound = ref(false);
+const isDuplicateOpen = ref(false);
+const canSaveTemplate = computed(() => permission.getPermission.taskTemplate?.create);
 
 const isArchived = computed(() => !!task.value?.archived_at);
 const canManage = computed(() => task.value?.abilities?.manage && !isArchived.value);
@@ -239,6 +242,13 @@ watch(() => props.taskId, load);
                 <span class="text-body-2 text-medium-emphasis ms-1">
                   Created by {{ task.createdBy?.name ?? "system" }} {{ timeAgo(task.created_at) }}
                   · updated {{ timeAgo(task.updated_at) }}
+                  <template v-if="task.origin_type === 'template'"> · from a template</template>
+                  <template v-if="task.origin_type === 'duplicate'">
+                    · copy of
+                    <RouterLink :to="{ name: 'task-task-id', params: { id: task.origin_id } }">
+                      another task
+                    </RouterLink>
+                  </template>
                 </span>
               </div>
             </div>
@@ -271,6 +281,18 @@ watch(() => props.taskId, load);
                     prepend-icon="tabler-subtask"
                     title="Add subtask"
                     @click="addSubtask"
+                  />
+                  <VListItem
+                    v-if="taskPermission?.create"
+                    prepend-icon="tabler-copy"
+                    title="Duplicate…"
+                    @click="isDuplicateOpen = true"
+                  />
+                  <VListItem
+                    v-if="canSaveTemplate"
+                    prepend-icon="tabler-template"
+                    title="Save as template"
+                    @click="taskStore.saveAsTemplate(task)"
                   />
                   <VListItem
                     v-if="taskPermission?.delete && canManage"
@@ -605,6 +627,7 @@ watch(() => props.taskId, load);
         </VCol>
       </VRow>
       <TaskForm />
+      <TaskDuplicateDialog v-model="isDuplicateOpen" :task="task" />
     </template>
   </div>
 </template>

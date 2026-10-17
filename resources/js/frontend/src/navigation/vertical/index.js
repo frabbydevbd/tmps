@@ -14,13 +14,19 @@ export default [
   },
   {
     heading: "Work Management",
-    permission: ["task"],
+    permission: ["task", "taskTemplate"],
   },
   {
     title: "Tasks",
     icon: { icon: "tabler-checklist" },
     to: { name: "task-task" },
     permission: "task",
+  },
+  {
+    title: "Task Templates",
+    icon: { icon: "tabler-template" },
+    to: { name: "task-task-template" },
+    permission: "taskTemplate",
   },
   {
     heading: "Employee",

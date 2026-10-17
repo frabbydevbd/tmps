@@ -15,6 +15,7 @@ use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
+use App\Http\Controllers\v1\Task\TaskTemplateController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login-sso', [AuthController::class, 'loginWithSSO']);
@@ -82,18 +83,25 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::apiResource('task-status', TaskStatusController::class)->middleware('permission:task-status');
         Route::get('active/task-statuses', [TaskStatusController::class, 'getActiveTaskStatus'])->middleware('permission:task.access')->name('task-status.active');
 
+        Route::apiResource('task-template', TaskTemplateController::class)->middleware('permission:task-template');
+        Route::get('active/task-templates', [TaskTemplateController::class, 'getActiveTaskTemplate'])->middleware('permission:task.create')->name('task-template.active');
+        Route::get('task-template/{taskTemplate}/draft', [TaskTemplateController::class, 'draft'])->middleware('permission:task.create')->name('task-template.draft');
+
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
         Route::get('active/tags', [TaskController::class, 'getActiveTag'])->middleware('permission:task.access')->name('task-tag.active');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
         Route::get('assignable-employees', [TaskController::class, 'assignableEmployees'])->middleware('permission:task.access')->name('task.assignable-employees');
 
+        Route::post('bulk', [TaskController::class, 'bulk'])->middleware('permission:task.edit')->name('task.bulk');
         Route::apiResource('task', TaskController::class)->middleware('permission:task');
         Route::prefix('task/{task}')->group(function () {
+            Route::post('duplicate', [TaskController::class, 'duplicate'])->middleware('permission:task.create')->name('task.duplicate');
             Route::post('restore', [TaskController::class, 'restore'])->middleware('permission:task.destroy')->name('task.restore');
             Route::post('transition', [TaskController::class, 'transition'])->middleware('permission:task.edit')->name('task.transition');
             Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
             Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
             Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');
+            Route::post('save-as-template', [TaskTemplateController::class, 'saveFromTask'])->middleware('permission:task-template.create')->name('task.save-as-template');
 
             Route::middleware('permission:task.edit')->group(function () {
                 Route::post('checklist', [TaskChecklistController::class, 'store'])->name('task.checklist.store');
