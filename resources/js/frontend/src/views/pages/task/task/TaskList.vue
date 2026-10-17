@@ -14,12 +14,12 @@ import {
   dueHint,
   formatDate,
   initials,
-  subtaskProgress,
 } from "@/views/pages/task/task/taskDisplay.js";
 import { onMounted } from "vue";
 import { useDisplay } from "vuetify";
 
 const { smAndDown } = useDisplay();
+const route = useRoute();
 
 const permission = usePermissionStore();
 const taskPermission = computed(() => permission.getPermission.task);
@@ -97,6 +97,8 @@ const hasFilters = computed(
   () =>
     !!(
       search.search_data ||
+      search.tag ||
+      search.blocked ||
       search.company_id ||
       search.task_status_id ||
       search.priority ||
@@ -123,6 +125,8 @@ const clearFilters = () => {
   selectQuickFilter(null);
   Object.assign(search, {
     search_data: "",
+    tag: null,
+    blocked: null,
     company_id: null,
     task_status_id: null,
     priority: null,
@@ -153,6 +157,8 @@ watch(
     search.involvement,
     search.task_status_id,
     search.priority,
+    search.tag,
+    search.blocked,
     search.category,
     search.overdue,
     search.due_from,
@@ -169,7 +175,18 @@ watch(
 const priorityIcon = (value) =>
   value >= 4 ? "tabler-flag-filled" : "tabler-flag";
 
+const progressOf = (task) => (task.progress?.total ? task.progress : null);
+
+watch(
+  () => search.company_id,
+  (companyId) => taskStore.fetchTagOptions(companyId),
+);
+
 onMounted(() => {
+  if (route.query.tag) {
+    search.tag = String(route.query.tag);
+  }
+  taskStore.fetchTagOptions(search.company_id);
   getTasks();
   taskStatusStore.fetchActive();
   commonStore.fetchActiveCompanies();
@@ -257,7 +274,14 @@ onMounted(() => {
             />
           </VCol>
           <VCol cols="6" md="2">
-            <AppSelect v-model="sort" :items="sortOptions" />
+            <AppAutocomplete
+              v-model="search.tag"
+              placeholder="Tag"
+              clearable
+              :items="taskStore.tagOptions"
+              item-title="name"
+              item-value="name"
+            />
           </VCol>
         </VRow>
         <div class="d-flex flex-wrap align-center gap-2 mt-3">
@@ -272,7 +296,24 @@ onMounted(() => {
               Archived only
             </VChip>
           </VChipGroup>
+          <VChip
+            :color="search.blocked ? 'warning' : undefined"
+            :variant="search.blocked ? 'tonal' : 'outlined'"
+            size="small"
+            prepend-icon="tabler-lock"
+            @click="search.blocked = search.blocked ? null : 1"
+          >
+            Blocked only
+          </VChip>
           <VSpacer />
+          <div style="inline-size: 12.5rem">
+            <AppSelect
+              v-model="sort"
+              :items="sortOptions"
+              density="compact"
+              prepend-inner-icon="tabler-arrows-sort"
+            />
+          </div>
           <div class="d-flex align-center gap-2 text-body-2 text-medium-emphasis">
             Rows
             <AppSelect
@@ -329,6 +370,7 @@ onMounted(() => {
                 <VChip size="x-small" :color="task.status?.color" variant="tonal">
                   {{ task.status?.name }}
                 </VChip>
+                <VIcon v-if="task.is_blocked" icon="tabler-lock" color="warning" size="16" />
                 <VIcon
                   :icon="priorityIcon(task.priority?.value)"
                   :color="priorityColor(task.priority?.value)"
@@ -349,10 +391,19 @@ onMounted(() => {
                   <VIcon icon="tabler-calendar" size="14" />
                   {{ dueHint(task)?.text ?? formatDate(task.due_date) }}
                 </span>
-                <span v-if="subtaskProgress(task)" class="text-medium-emphasis">
-                  <VIcon icon="tabler-subtask" size="14" />
-                  {{ subtaskProgress(task).closed }}/{{ subtaskProgress(task).total }}
+                <span v-if="progressOf(task)" class="text-medium-emphasis">
+                  <VIcon icon="tabler-chart-donut" size="14" />
+                  {{ progressOf(task).percent }}%
                 </span>
+                <VChip
+                  v-for="tag in task.tags?.slice(0, 2)"
+                  :key="tag.id"
+                  size="x-small"
+                  :color="tag.color"
+                  variant="tonal"
+                >
+                  {{ tag.name }}
+                </VChip>
               </div>
             </VListItem>
           </template>
@@ -367,7 +418,7 @@ onMounted(() => {
               <th>Priority</th>
               <th>Assignee</th>
               <th>Due</th>
-              <th>Subtasks</th>
+              <th>Progress</th>
               <th class="text-end">Actions</th>
             </tr>
           </thead>
@@ -396,12 +447,34 @@ onMounted(() => {
                     Archived
                   </VChip>
                 </div>
+                <div v-if="task.tags?.length" class="d-flex flex-wrap gap-1 mt-1">
+                  <VChip
+                    v-for="tag in task.tags.slice(0, 3)"
+                    :key="tag.id"
+                    size="x-small"
+                    :color="tag.color"
+                    variant="tonal"
+                    @click="search.tag = tag.name"
+                  >
+                    {{ tag.name }}
+                  </VChip>
+                  <span v-if="task.tags.length > 3" class="text-caption text-disabled">
+                    +{{ task.tags.length - 3 }}
+                  </span>
+                </div>
               </td>
               <td>
-                <VChip size="small" :color="task.status?.color" variant="tonal">
-                  <VIcon icon="tabler-circle-filled" size="8" start />
-                  {{ task.status?.name }}
-                </VChip>
+                <div class="d-flex align-center gap-1">
+                  <VChip size="small" :color="task.status?.color" variant="tonal">
+                    <VIcon icon="tabler-circle-filled" size="8" start />
+                    {{ task.status?.name }}
+                  </VChip>
+                  <VIcon v-if="task.is_blocked" icon="tabler-lock" color="warning" size="18">
+                    <VTooltip activator="parent">
+                      Blocked by {{ task.open_blockers_count }} unfinished task(s)
+                    </VTooltip>
+                  </VIcon>
+                </div>
               </td>
               <td>
                 <span class="d-flex align-center gap-1">
@@ -436,13 +509,16 @@ onMounted(() => {
                 </div>
               </td>
               <td style="min-inline-size: 7rem">
-                <template v-if="subtaskProgress(task)">
-                  <div class="text-caption mb-1">
-                    {{ subtaskProgress(task).closed }}/{{ subtaskProgress(task).total }} closed
+                <template v-if="progressOf(task)">
+                  <div class="d-flex justify-space-between text-caption mb-1">
+                    <span>{{ progressOf(task).percent }}%</span>
+                    <span class="text-disabled">
+                      {{ progressOf(task).completed }}/{{ progressOf(task).total }}
+                    </span>
                   </div>
                   <VProgressLinear
-                    :model-value="subtaskProgress(task).percent"
-                    color="success"
+                    :model-value="progressOf(task).percent"
+                    :color="progressOf(task).percent === 100 ? 'success' : 'primary'"
                     rounded
                     height="6"
                   />

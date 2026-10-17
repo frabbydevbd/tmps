@@ -13,6 +13,8 @@ use App\Models\Organization\Team;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\User;
+use App\Services\Task\TaskChecklistService;
+use App\Services\Task\TaskDependencyService;
 use App\Services\Task\TaskService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
@@ -43,12 +45,6 @@ class TaskDemoSeeder extends Seeder
 
     public function run(): void
     {
-        if (Company::where('name', self::COMPANY_NAME)->exists()) {
-            $this->command?->info('Task demo data already exists, skipping.');
-
-            return;
-        }
-
         $admin = User::whereHas('role.permissions', fn ($q) => $q->where('slug', 'all.task.access'))->first();
         if (! $admin) {
             $this->command?->error('No user with all.task.access exists. Run AccessSeeder and UserSeeder first.');
@@ -61,15 +57,21 @@ class TaskDemoSeeder extends Seeder
         $this->statusIds = TaskStatus::where('is_active', true)->orderBy('display_order')->get()
             ->unique('category')->pluck('id', 'category')->all();
 
-        DB::transaction(function () use ($admin) {
-            $this->actAs($admin, 30);
-            [$company, $engineering, $operations, $platform] = $this->createOrganization();
-            [$manager, $member] = $this->createDemoUsers($admin, $company, $engineering->branch_id);
-            $this->createTasks($admin, $manager, $member, $company, $engineering, $operations, $platform);
-        });
+        if (Company::where('name', self::COMPANY_NAME)->exists()) {
+            $this->command?->info('Base task demo data already exists.');
+        } else {
+            DB::transaction(function () use ($admin) {
+                $this->actAs($admin, 30);
+                [$company, $engineering, $operations, $platform] = $this->createOrganization();
+                [$manager, $member] = $this->createDemoUsers($admin, $company, $engineering->branch_id);
+                $this->createTasks($admin, $manager, $member, $company, $engineering, $operations, $platform);
+            });
+        }
+
+        DB::transaction(fn () => $this->addChecklistsTagsAndDependencies($admin));
 
         Carbon::setTestNow();
-        $this->command?->info('Task demo data created. Demo logins (password '.self::DEMO_PASSWORD.'):');
+        $this->command?->info('Task demo data ready. Demo logins (password '.self::DEMO_PASSWORD.'):');
         $this->command?->line('  demo.manager@tmps.test — Engineering head, sees Engineering tasks and his own');
         $this->command?->line('  demo.member@tmps.test  — Developer, sees only tasks he is involved in');
     }
@@ -351,6 +353,94 @@ class TaskDemoSeeder extends Seeder
             'priority' => Task::PRIORITY_HIGH,
             'due_date' => $this->day(14),
         ]);
+    }
+
+    /**
+     * Increment 1.3 walk-through data on top of the base scenario. Skipped
+     * once the demo tasks have tags.
+     */
+    private function addChecklistsTagsAndDependencies(User $admin): void
+    {
+        $companyId = Company::where('name', self::COMPANY_NAME)->value('id');
+        $tasks = Task::withoutGlobalScopes()->where('company_id', $companyId)->get()->keyBy('title');
+        if (DB::table('task_tag')->whereIn('task_id', $tasks->pluck('id'))->exists()) {
+            $this->command?->info('Checklist, tag and dependency demo data already exists.');
+
+            return;
+        }
+
+        $manager = User::where('email', 'demo.manager@tmps.test')->firstOrFail();
+        $member = User::where('email', 'demo.member@tmps.test')->firstOrFail();
+        $task = fn (string $title) => $tasks[$title]->refresh();
+        $checklists = app(TaskChecklistService::class);
+        $dependencies = app(TaskDependencyService::class);
+
+        $this->actAs($manager, 5);
+        foreach ([
+            'Launch customer self-service portal' => ['customer-portal', 'release'],
+            'Design login and SSO screens' => ['design', 'customer-portal'],
+            'Build ticket tracking API' => ['backend', 'api'],
+            'Write API contract tests' => ['backend', 'testing'],
+            'Customer UAT sign-off' => ['customer-portal', 'release'],
+            'Fix flaky login test on CI' => ['testing', 'ci'],
+            'Investigate slow dashboard queries' => ['performance', 'backend'],
+            'Prepare Q4 engineering budget' => ['planning'],
+        ] as $title => $tags) {
+            $this->update($task($title), ['tags' => $tags]);
+        }
+
+        $this->actAs($admin, 5);
+        foreach ([
+            'Quarterly security patching for production servers' => ['security', 'infra'],
+            'Renew SSL certificates' => ['security', 'infra'],
+            'Set up staging monitoring alerts' => ['infra'],
+            'Onboard two new support engineers' => ['hr'],
+        ] as $title => $tags) {
+            $this->update($task($title), ['tags' => $tags]);
+        }
+
+        $addChecklist = function (string $title, array $items) use ($task, $checklists) {
+            foreach ($items as $itemTitle => $done) {
+                $item = $checklists->storeItem($task($title), ['title' => $itemTitle]);
+                if ($done) {
+                    $checklists->updateItem($task($title), $item, ['is_completed' => true]);
+                }
+            }
+        };
+
+        $this->actAs($manager, 4);
+        $addChecklist('Launch customer self-service portal', [
+            'Release notes drafted' => true,
+            'Rollback plan reviewed' => true,
+            'Support team briefed' => false,
+            'Status page announcement scheduled' => false,
+        ]);
+        $addChecklist('Customer UAT sign-off', [
+            'Prepare UAT scripts' => true,
+            'Book the client session' => false,
+            'Collect sign-off email' => false,
+        ]);
+        $this->actAs($member, 3);
+        $addChecklist('Fix flaky login test on CI', [
+            'Reproduce locally with the CI seed' => true,
+            'Add retry diagnostics to the test' => false,
+        ]);
+        $this->actAs($admin, 3);
+        $addChecklist('Quarterly security patching for production servers', [
+            'Patch staging' => true,
+            'Patch production web servers' => true,
+            'Patch database servers' => false,
+            'Run vulnerability scan' => false,
+        ]);
+
+        $block = fn (string $title, string $blocker) => $dependencies->addDependency($task($title), $task($blocker)->id);
+        $this->actAs($manager, 2);
+        $block('Customer UAT sign-off', 'Build ticket tracking API');
+        $block('Customer UAT sign-off', 'Write API contract tests');
+        $block('Write API contract tests', 'Design login and SSO screens');
+        $this->actAs($admin, 2);
+        $block('Renew SSL certificates', 'Quarterly security patching for production servers');
+        $block('Set up staging monitoring alerts', 'Quarterly security patching for production servers');
     }
 
     private function subtask(Task $parent, string $title, Employee $assignee, int $startDay, int $dueDay, int $priority, int $estimate): Task

@@ -56,6 +56,10 @@ const searchEmployees = debounce((text) => {
   taskStore.fetchAssignableEmployees(form.value.company_id, text ?? "");
 }, 400);
 
+const searchTags = debounce((text) => {
+  taskStore.fetchTagOptions(form.value.company_id, text ?? "");
+}, 400);
+
 const searchParents = debounce((text) => {
   taskStore.fetchParentOptions(form.value.company_id, text ?? "");
 }, 400);
@@ -82,6 +86,7 @@ watch(
     }
     taskStore.fetchAssignableEmployees(companyId);
     taskStore.fetchParentOptions(companyId);
+    taskStore.fetchTagOptions(companyId);
   },
 );
 
@@ -156,6 +161,20 @@ onMounted(() => {
                   </VListItem>
                 </template>
               </AppSelect>
+            </v-col>
+            <v-col cols="12">
+              <AppCombobox
+                v-model="form.tags"
+                label="Tags"
+                placeholder="Pick existing tags or type a new one and press Enter"
+                multiple
+                chips
+                closable-chips
+                :items="taskStore.tagOptions.map((tag) => tag.name)"
+                :disabled="!form.company_id"
+                :error-messages="form.errors.get('tags') || form.errors.get('tags.0')"
+                @update:search="searchTags"
+              />
             </v-col>
             <v-col cols="12">
               <AppTextarea

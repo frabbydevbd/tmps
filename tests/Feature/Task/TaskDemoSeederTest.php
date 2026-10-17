@@ -6,6 +6,7 @@ use Database\Seeders\AccessSeeder;
 use Database\Seeders\DemoDataSeeder;
 use Database\Seeders\TaskDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 
 uses(RefreshDatabase::class);
@@ -27,6 +28,17 @@ test('demo data builds tasks in every lifecycle state with history', function ()
 
     $flaky = $tasks->firstWhere('title', 'Fix flaky login test on CI');
     expect($flaky->activities()->pluck('event')->all())->toContain('completed', 'reopened');
+});
+
+test('demo data includes checklists, tags and dependencies', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $uat = Task::withoutGlobalScopes()->where('title', 'Customer UAT sign-off')->first();
+    expect($uat->checklistItems()->count())->toBe(3)
+        ->and($uat->tags()->pluck('name')->all())->toBe(['customer-portal', 'release'])
+        ->and($uat->blockedBy()->withoutGlobalScopes()->count())->toBe(2)
+        ->and(DB::table('task_dependencies')->count())->toBe(5)
+        ->and(DB::table('task_checklist_items')->count())->toBe(13);
 });
 
 test('demo logins see tasks according to the visibility rules', function () {
@@ -52,6 +64,8 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(TaskDemoSeeder::class);
 
     expect(Task::withoutGlobalScopes()->count())->toBe(15)
+        ->and(DB::table('task_checklist_items')->count())->toBe(13)
+        ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
 });
 
