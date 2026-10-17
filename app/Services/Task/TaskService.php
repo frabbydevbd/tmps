@@ -33,7 +33,7 @@ final class TaskService
         $sortDirection = ($data['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
         return Task::with($this->listRelations())
-            ->withCount($this->subtaskCounts())
+            ->withCount($this->progressCounts())
             ->accessible()
             ->dataFilter($data)
             ->orderBy("tasks.{$sortBy}", $sortDirection)
@@ -122,10 +122,11 @@ final class TaskService
             'members:id,name,code,image',
             'followers:id,name,code,image',
             'archivedBy:id,name,image,email',
+            'checklistItems.completedBy:id,name,image,email',
             'children' => fn ($query) => $query->accessible()
                 ->with(['status:id,name,category,color', 'assignee:id,name,code,image'])
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
-        ])->loadCount($this->subtaskCounts());
+        ])->loadCount($this->progressCounts());
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
 
@@ -271,6 +272,10 @@ final class TaskService
 
             if ($isClosing && $this->hasOpenSubtasks($locked)) {
                 throw new ApiException('Complete or cancel all subtasks first.', 422);
+            }
+
+            if ($to->category === TaskStatus::CATEGORY_DONE && $locked->checklistItems()->where('is_completed', false)->exists()) {
+                throw new ApiException('Complete all checklist items first.', 422);
             }
 
             if (($to->category === TaskStatus::CATEGORY_CANCELLED || $isReopening) && blank($reason)) {
@@ -634,15 +639,25 @@ final class TaskService
     }
 
     /**
+     * Counts behind subtask figures and Task::progress().
+     *
      * @return array<string, \Closure>
      */
-    private function subtaskCounts(): array
+    private function progressCounts(): array
     {
+        $activeChildren = fn (Builder $q) => $q->withoutGlobalScopes()->whereNull('archived_at');
+        $inCategories = fn (array $categories) => fn (Builder $q) => $activeChildren($q)
+            ->whereHas('status', fn (Builder $sq) => $sq->whereIn('category', $categories));
+
         return [
-            'children as subtasks_count' => fn (Builder $q) => $q->withoutGlobalScopes()->whereNull('archived_at'),
-            'children as open_subtasks_count' => fn (Builder $q) => $q->withoutGlobalScopes()
-                ->whereNull('archived_at')
+            'children as subtasks_count' => $activeChildren,
+            'children as open_subtasks_count' => fn (Builder $q) => $activeChildren($q)
                 ->whereHas('status', fn (Builder $sq) => $sq->whereNotIn('category', TaskStatus::CLOSED_CATEGORIES)),
+            'children as eligible_subtasks_count' => fn (Builder $q) => $activeChildren($q)
+                ->whereHas('status', fn (Builder $sq) => $sq->where('category', '!=', TaskStatus::CATEGORY_CANCELLED)),
+            'children as done_subtasks_count' => $inCategories([TaskStatus::CATEGORY_DONE]),
+            'checklistItems as checklist_items_count',
+            'checklistItems as completed_checklist_items_count' => fn (Builder $q) => $q->where('is_completed', true),
         ];
     }
 }

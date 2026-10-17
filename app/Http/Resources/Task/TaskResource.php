@@ -56,6 +56,8 @@ class TaskResource extends JsonResource
             ),
             'subtasks_count' => $this->when(isset($this->subtasks_count), $this->subtasks_count),
             'open_subtasks_count' => $this->when(isset($this->open_subtasks_count), $this->open_subtasks_count),
+            'progress' => $this->when($this->resource->progress() !== null, fn () => $this->resource->progress()),
+            'checklist' => TaskChecklistItemResource::collection($this->whenLoaded('checklistItems')),
             'start_date' => $this->start_date?->toDateString(),
             'due_date' => $this->due_date?->toDateString(),
             'estimate_minutes' => $this->when(isset($this->company_id), $this->estimate_minutes),

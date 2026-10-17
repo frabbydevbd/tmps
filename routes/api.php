@@ -11,6 +11,7 @@ use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
+use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use Illuminate\Support\Facades\Route;
@@ -91,6 +92,13 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
             Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
             Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');
+
+            Route::middleware('permission:task.edit')->group(function () {
+                Route::post('checklist', [TaskChecklistController::class, 'store'])->name('task.checklist.store');
+                Route::post('checklist/reorder', [TaskChecklistController::class, 'reorder'])->name('task.checklist.reorder');
+                Route::put('checklist/{checklistItem}', [TaskChecklistController::class, 'update'])->name('task.checklist.update');
+                Route::delete('checklist/{checklistItem}', [TaskChecklistController::class, 'destroy'])->name('task.checklist.destroy');
+            });
         });
     });
 });
