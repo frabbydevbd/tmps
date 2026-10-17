@@ -143,6 +143,35 @@ class Task extends Model
         return $this->hasMany(TaskChecklistItem::class)->orderBy('display_order')->orderBy('id');
     }
 
+    /**
+     * Tasks that must finish before this one.
+     */
+    public function blockedBy(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'task_dependencies', 'task_id', 'depends_on_id')
+            ->withPivot('created_by')
+            ->withTimestamps();
+    }
+
+    /**
+     * Tasks waiting for this one.
+     */
+    public function blocking(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'task_dependencies', 'depends_on_id', 'task_id')
+            ->withPivot('created_by')
+            ->withTimestamps();
+    }
+
+    /**
+     * Limit a task query to unfinished work: not archived and not done/cancelled.
+     */
+    public function scopeOpen(Builder $query): void
+    {
+        $query->whereNull($query->qualifyColumn('archived_at'))
+            ->whereHas('status', fn (Builder $q) => $q->whereNotIn('category', TaskStatus::CLOSED_CATEGORIES));
+    }
+
     public function tags(): BelongsToMany
     {
         return $this->belongsToMany(TaskTag::class, 'task_tag')
@@ -317,6 +346,10 @@ class Task extends Model
             if (! empty($data['tag'])) {
                 $tags = array_map(fn ($tag) => TaskTag::normalizeName((string) $tag), (array) $data['tag']);
                 $q->whereHas('tags', fn (Builder $sq) => $sq->whereIn('task_tags.name', $tags));
+            }
+
+            if (! empty($data['blocked'])) {
+                $q->whereHas('blockedBy', fn (Builder $sq) => $sq->withoutGlobalScopes()->open());
             }
 
             if (! empty($data['root_only'])) {

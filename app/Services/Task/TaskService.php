@@ -126,10 +126,14 @@ final class TaskService
             'followers:id,name,code,image',
             'archivedBy:id,name,image,email',
             'checklistItems.completedBy:id,name,image,email',
+            'blockedBy' => fn ($query) => $query->accessible()->with('status:id,name,category,color')
+                ->select('tasks.id', 'tasks.code', 'tasks.title', 'tasks.task_status_id', 'tasks.archived_at', 'tasks.due_date'),
+            'blocking' => fn ($query) => $query->accessible()->with('status:id,name,category,color')
+                ->select('tasks.id', 'tasks.code', 'tasks.title', 'tasks.task_status_id', 'tasks.archived_at', 'tasks.due_date'),
             'children' => fn ($query) => $query->accessible()
                 ->with(['status:id,name,category,color', 'assignee:id,name,code,image'])
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
-        ])->loadCount($this->progressCounts());
+        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()]);
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
 
@@ -284,6 +288,10 @@ final class TaskService
 
             if ($to->category === TaskStatus::CATEGORY_DONE && $locked->checklistItems()->where('is_completed', false)->exists()) {
                 throw new ApiException('Complete all checklist items first.', 422);
+            }
+
+            if ($to->category === TaskStatus::CATEGORY_DONE && $locked->blockedBy()->withoutGlobalScopes()->open()->exists()) {
+                throw new ApiException('This task is blocked by unfinished tasks.', 422);
             }
 
             if (($to->category === TaskStatus::CATEGORY_CANCELLED || $isReopening) && blank($reason)) {
@@ -712,6 +720,7 @@ final class TaskService
             'children as done_subtasks_count' => $inCategories([TaskStatus::CATEGORY_DONE]),
             'checklistItems as checklist_items_count',
             'checklistItems as completed_checklist_items_count' => fn (Builder $q) => $q->where('is_completed', true),
+            'blockedBy as open_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()->open(),
         ];
     }
 }

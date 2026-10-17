@@ -13,6 +13,7 @@ use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
+use App\Http\Controllers\v1\Task\TaskDependencyController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use Illuminate\Support\Facades\Route;
 
@@ -99,6 +100,9 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
                 Route::post('checklist/reorder', [TaskChecklistController::class, 'reorder'])->name('task.checklist.reorder');
                 Route::put('checklist/{checklistItem}', [TaskChecklistController::class, 'update'])->name('task.checklist.update');
                 Route::delete('checklist/{checklistItem}', [TaskChecklistController::class, 'destroy'])->name('task.checklist.destroy');
+
+                Route::post('dependencies', [TaskDependencyController::class, 'store'])->name('task.dependency.store');
+                Route::delete('dependencies/{dependsOn}', [TaskDependencyController::class, 'destroy'])->whereNumber('dependsOn')->name('task.dependency.destroy');
             });
         });
     });
