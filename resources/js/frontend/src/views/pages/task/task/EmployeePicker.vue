@@ -14,6 +14,8 @@ const props = defineProps({
   clearable: { type: Boolean, default: true },
   disabled: { type: Boolean, default: false },
   autofocus: { type: Boolean, default: false },
+  // Open the suggestion list right away (e.g. inside a list-row menu).
+  startOpen: { type: Boolean, default: false },
   errorMessages: { type: [String, Array], default: undefined },
 });
 
@@ -22,6 +24,7 @@ const emit = defineEmits(["update:modelValue"]);
 const api = new ApiCrud();
 const results = ref([]);
 const isLoading = ref(false);
+const isMenuOpen = ref(false);
 
 const items = computed(() => {
   const byId = new Map();
@@ -53,6 +56,12 @@ const searchLater = debounce((text) => search(text ?? ""), 300);
 const loadFirstPage = (active) => {
   if (active && !results.value.length && !isLoading.value) search();
 };
+
+onMounted(async () => {
+  if (!props.startOpen) return;
+  await search();
+  isMenuOpen.value = true;
+});
 </script>
 
 <template>
@@ -75,6 +84,7 @@ const loadFirstPage = (active) => {
     no-filter
     no-data-text="No people found in your scope"
     @update:focused="loadFirstPage"
+    v-model:menu="isMenuOpen"
     @update:menu="loadFirstPage"
     @update:search="searchLater"
     @update:model-value="emit('update:modelValue', $event ?? (props.multiple ? [] : null))"

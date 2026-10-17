@@ -7,6 +7,11 @@ const api = new ApiCrud({
   paginate: 25,
   search_data: "",
   company_id: null,
+  branch_id: null,
+  department_id: null,
+  team_id: null,
+  unassigned: null,
+  tree_roots: null,
   involvement: null,
   task_status_id: null,
   priority: null,
@@ -121,6 +126,9 @@ export const useTaskStore = defineStore("TaskStore", {
     draftTemplateName: null,
     draftTemplateCompany: null,
     selectedIds: [],
+    // Tree view: subtasks loaded per expanded parent id.
+    children: {},
+    expandedIds: [],
     isDialogVisible: false,
     isLoading: false,
     isTaskLoading: false,
@@ -131,6 +139,18 @@ export const useTaskStore = defineStore("TaskStore", {
   getters: {
     dialog: (state) => state.isDialogVisible,
     getTasks: (state) => state.tasks,
+    isTreeView: (state) => {
+      const narrowing = [
+        "search_data", "task_status_id", "priority", "category", "overdue", "due_from", "due_to",
+        "completed_from", "tag", "blocked", "unassigned", "involvement", "branch_id", "department_id", "team_id",
+      ];
+
+      return !narrowing.some((key) => {
+        const value = state.search[key];
+
+        return Array.isArray(value) ? value.length : value !== null && value !== undefined && value !== "";
+      });
+    },
     employeeOptions: (state) => {
       const options = new Map();
       [...state.knownEmployees, ...state.assignableEmployees].forEach(
@@ -144,11 +164,15 @@ export const useTaskStore = defineStore("TaskStore", {
   actions: {
     async get(isMethod) {
       this.isLoading = true;
+      // Show the task tree only when nothing narrows the list; filters show a flat result.
+      this.search.tree_roots = this.isTreeView ? 1 : null;
       this.fetchSummary();
       api
         .all("/task/task", this.tasks, isMethod)
         .then(({ data }) => {
           this.tasks = data;
+          // Keep expanded parts of the tree in sync with the reloaded roots.
+          this.expandedIds.forEach((id) => this.fetchChildren(id));
         })
         .finally(() => {
           this.isLoading = false;
@@ -310,6 +334,60 @@ export const useTaskStore = defineStore("TaskStore", {
         }
         throw error;
       }
+    },
+
+    // List rows -----------------------------------------------------------------
+    async toggleChildren(task) {
+      if (this.expandedIds.includes(task.id)) {
+        this.expandedIds = this.expandedIds.filter((id) => id !== task.id);
+
+        return;
+      }
+      this.expandedIds = [...this.expandedIds, task.id];
+      await this.fetchChildren(task.id);
+    },
+
+    async fetchChildren(parentId) {
+      const { data } = await api.get("/task/task", {
+        parent_id: parentId,
+        archived: this.search.archived,
+        paginate: 100,
+        sort_by: "id",
+        sort_direction: "asc",
+      });
+      this.children = { ...this.children, [parentId]: data.data };
+    },
+
+    /** Put a fresh copy of a task wherever it is shown in the list. */
+    replaceRow(task) {
+      const swap = (rows) => rows?.map((row) => (row.id === task.id ? { ...row, ...task } : row));
+      if (this.tasks?.data) this.tasks = { ...this.tasks, data: swap(this.tasks.data) };
+      Object.keys(this.children).forEach((parentId) => {
+        this.children[parentId] = swap(this.children[parentId]);
+      });
+    },
+
+    /** Inline edit from the list; a conflict reloads the list. */
+    async patchRow(task, changes) {
+      try {
+        const response = await $api(`/task/task/${task.id}`, {
+          method: "PATCH",
+          body: { ...changes, lock_version: task.lock_version },
+        });
+        this.replaceRow(response.data);
+        this.fetchSummary();
+      } catch (error) {
+        const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
+        errorAlert(error.status === 409 ? "Someone else changed this task. The list was refreshed." : firstError ?? error.data?.message ?? "Could not save the change.");
+        if (error.status === 409) this.get();
+      }
+    },
+
+    async quickAdd(title, assigneeId) {
+      const task = await this.quickCreate({ title, assignee_id: assigneeId });
+      succesAlert(`${task.code} created.`);
+
+      return task;
     },
 
     // Recurrence -------------------------------------------------------------
@@ -508,9 +586,12 @@ export const useTaskStore = defineStore("TaskStore", {
         body,
       });
       succesAlert(response.message);
-      this.task = response.data;
-      this.fetchActivities(task.id);
-      this.get();
+      if (this.task?.id === task.id) {
+        this.task = response.data;
+        this.fetchActivities(task.id);
+      }
+      this.replaceRow(response.data);
+      this.fetchSummary();
     },
 
     async archive(task) {

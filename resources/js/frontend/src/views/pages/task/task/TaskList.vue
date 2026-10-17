@@ -9,7 +9,9 @@ import {
 import { useTaskStatusStore } from "@/store/features/task/TaskStatus.js";
 import TaskBulkBar from "@/views/pages/task/task/TaskBulkBar.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
+import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
+import TaskRow from "@/views/pages/task/task/TaskRow.vue";
 import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
 import TaskSummaryCards from "@/views/pages/task/task/TaskSummaryCards.vue";
 import {
@@ -36,6 +38,28 @@ const statuses = computed(() => taskStatusStore.getActiveTaskStatuses);
 
 const commonStore = useCommonStore();
 const companies = computed(() => commonStore.getActiveCompanies);
+const inCompany = (items) => (search.company_id ? items.filter((item) => item.company_id == search.company_id) : items);
+const branches = computed(() => inCompany(commonStore.getActiveBranches));
+const departments = computed(() => inCompany(commonStore.getActiveDepartments));
+const teams = computed(() =>
+  inCompany(commonStore.getActiveTeams).filter((team) => !search.department_id || team.department_id == search.department_id),
+);
+const showOrgFilters = ref(!!(search.branch_id || search.department_id || search.team_id));
+
+const quickAdd = reactive({ title: "", assignee_id: null, busy: false });
+const submitQuickAdd = async () => {
+  const title = quickAdd.title.trim();
+  if (!title || quickAdd.busy) return;
+  quickAdd.busy = true;
+  try {
+    await taskStore.quickAdd(title, quickAdd.assignee_id);
+    quickAdd.title = "";
+  } catch (error) {
+    errorAlert(Object.values(error.data?.errors ?? {})[0]?.[0] ?? error.data?.message ?? "Could not create the task.");
+  } finally {
+    quickAdd.busy = false;
+  }
+};
 
 const involvementTabs = [
   { value: "all", title: "All tasks", icon: "tabler-list" },
@@ -102,6 +126,10 @@ const hasFilters = computed(
       search.search_data ||
       search.tag ||
       search.blocked ||
+      search.unassigned ||
+      search.branch_id ||
+      search.department_id ||
+      search.team_id ||
       search.company_id ||
       search.task_status_id ||
       search.priority ||
@@ -130,6 +158,10 @@ const clearFilters = () => {
     search_data: "",
     tag: null,
     blocked: null,
+    unassigned: null,
+    branch_id: null,
+    department_id: null,
+    team_id: null,
     company_id: null,
     task_status_id: null,
     priority: null,
@@ -162,6 +194,10 @@ watch(
     search.priority,
     search.tag,
     search.blocked,
+    search.unassigned,
+    search.branch_id,
+    search.department_id,
+    search.team_id,
     search.category,
     search.overdue,
     search.due_from,
@@ -189,11 +225,6 @@ const toggleAllOnPage = (checked) => {
     ? [...new Set([...taskStore.selectedIds, ...pageIds.value])]
     : taskStore.selectedIds.filter((id) => !pageIds.value.includes(id));
 };
-const toggleTask = (id, checked) => {
-  taskStore.selectedIds = checked
-    ? [...taskStore.selectedIds, id]
-    : taskStore.selectedIds.filter((selectedId) => selectedId !== id);
-};
 
 // Keep only selections that are still on screen after reloads and filter changes.
 watch(pageIds, (ids) => {
@@ -212,6 +243,9 @@ onMounted(() => {
     search.tag = String(route.query.tag);
   }
   taskStore.fetchTagOptions(search.company_id);
+  commonStore.fetchActiveBranches();
+  commonStore.fetchActiveDepartments();
+  commonStore.fetchActiveTeams();
   getTasks();
   taskStatusStore.fetchActive();
   commonStore.fetchActiveCompanies();
@@ -338,6 +372,15 @@ onMounted(() => {
             </VChip>
           </VChipGroup>
           <VChip
+            :color="search.unassigned ? 'primary' : undefined"
+            :variant="search.unassigned ? 'tonal' : 'outlined'"
+            size="small"
+            prepend-icon="tabler-user-question"
+            @click="search.unassigned = search.unassigned ? null : 1"
+          >
+            Unassigned
+          </VChip>
+          <VChip
             :color="search.blocked ? 'warning' : undefined"
             :variant="search.blocked ? 'tonal' : 'outlined'"
             size="small"
@@ -346,6 +389,14 @@ onMounted(() => {
           >
             Blocked only
           </VChip>
+          <VBtn
+            variant="text"
+            size="small"
+            :prepend-icon="showOrgFilters ? 'tabler-chevron-up' : 'tabler-sitemap'"
+            @click="showOrgFilters = !showOrgFilters"
+          >
+            Branch, department, team
+          </VBtn>
           <VSpacer />
           <div style="inline-size: 12.5rem">
             <AppSelect
@@ -374,8 +425,37 @@ onMounted(() => {
             Clear filters
           </VBtn>
         </div>
+        <VExpandTransition>
+          <VRow v-if="showOrgFilters" dense class="mt-2">
+            <VCol cols="12" md="4">
+              <AppAutocomplete v-model="search.branch_id" placeholder="Any branch" clearable :items="branches" item-title="name" item-value="id" prepend-inner-icon="tabler-building-store" />
+            </VCol>
+            <VCol cols="12" md="4">
+              <AppAutocomplete v-model="search.department_id" placeholder="Any department" clearable :items="departments" item-title="name" item-value="id" prepend-inner-icon="tabler-sitemap" />
+            </VCol>
+            <VCol cols="12" md="4">
+              <AppAutocomplete v-model="search.team_id" placeholder="Any team" clearable :items="teams" item-title="name" item-value="id" prepend-inner-icon="tabler-users-group" />
+            </VCol>
+          </VRow>
+        </VExpandTransition>
       </VCardText>
       <VDivider />
+
+      <div v-if="taskPermission?.create" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
+        <VIcon icon="tabler-plus" class="text-medium-emphasis" />
+        <input
+          v-model="quickAdd.title"
+          class="quick-add__input flex-grow-1"
+          placeholder="Add a task… type a title and press Enter"
+          :disabled="quickAdd.busy"
+          @keydown.enter.prevent="submitQuickAdd"
+        >
+        <div style="inline-size: 14rem">
+          <EmployeePicker v-model="quickAdd.assignee_id" density="compact" placeholder="Assignee (optional)" />
+        </div>
+        <VBtn size="small" :loading="quickAdd.busy" :disabled="!quickAdd.title.trim()" @click="submitQuickAdd">Add</VBtn>
+      </div>
+      <VDivider v-if="taskPermission?.create" />
 
       <VSkeletonLoader
         v-if="taskStore.isLoading && !tasks?.data"
@@ -408,6 +488,7 @@ onMounted(() => {
             <VListItem :to="{ name: 'task-task-id', params: { id: task.id } }" class="py-3">
               <div class="d-flex align-center gap-2 mb-1">
                 <span class="text-caption text-medium-emphasis">{{ task.code }}</span>
+                <VIcon v-if="task.parent_id" icon="tabler-subtask" size="14" class="text-medium-emphasis" />
                 <VChip size="x-small" :color="task.status?.color" variant="tonal">
                   {{ task.status?.name }}
                 </VChip>
@@ -435,6 +516,15 @@ onMounted(() => {
                 <span v-if="progressOf(task)" class="text-medium-emphasis">
                   <VIcon icon="tabler-chart-donut" size="14" />
                   {{ progressOf(task).percent }}%
+                </span>
+                <span v-if="task.subtasks_count" class="text-medium-emphasis">
+                  <VIcon icon="tabler-subtask" size="14" />
+                  {{ task.subtasks_count }}
+                </span>
+                <span v-if="task.org_units?.length" class="text-medium-emphasis">
+                  <VIcon icon="tabler-building" size="14" />
+                  {{ [task.org_units[0].department?.name, task.org_units[0].team?.name].filter(Boolean).join(" · ") || task.org_units[0].company?.name }}
+                  <template v-if="task.org_units.length > 1"> +{{ task.org_units.length - 1 }}</template>
                 </span>
                 <VChip
                   v-for="tag in task.tags?.slice(0, 2)"
@@ -473,145 +563,13 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr
+            <TaskRow
               v-for="task in tasks.data"
               :key="task.id"
-              :class="{ 'row-selected': taskStore.selectedIds.includes(task.id) }"
-            >
-              <td v-if="taskPermission?.edit">
-                <VCheckboxBtn
-                  :model-value="taskStore.selectedIds.includes(task.id)"
-                  :aria-label="`Select ${task.code}`"
-                  @update:model-value="toggleTask(task.id, $event)"
-                />
-              </td>
-              <td class="py-3 task-title-cell">
-                <RouterLink
-                  :to="{ name: 'task-task-id', params: { id: task.id } }"
-                  class="text-body-1 font-weight-medium text-high-emphasis task-link"
-                >
-                  {{ task.title }}
-                </RouterLink>
-                <div class="d-flex flex-wrap align-center gap-1 text-body-2 text-medium-emphasis">
-                  <span>{{ task.code }}</span>
-                  <template v-if="task.parent">
-                    <VIcon icon="tabler-corner-down-right" size="14" />
-                    <RouterLink
-                      :to="{ name: 'task-task-id', params: { id: task.parent.id } }"
-                      class="text-medium-emphasis"
-                    >
-                      {{ task.parent.code }}
-                    </RouterLink>
-                  </template>
-                  <span v-if="task.company">· {{ task.company.name }}</span>
-                  <VIcon v-if="task.recurrence_id" icon="tabler-repeat" size="14" class="ms-1" color="primary">
-                    <VTooltip activator="parent">Part of a repeating series</VTooltip>
-                  </VIcon>
-                  <VChip v-if="task.archived_at" size="x-small" variant="outlined" class="ms-1">
-                    Archived
-                  </VChip>
-                </div>
-                <div v-if="task.tags?.length" class="d-flex flex-wrap gap-1 mt-1">
-                  <VChip
-                    v-for="tag in task.tags.slice(0, 3)"
-                    :key="tag.id"
-                    size="x-small"
-                    :color="tag.color"
-                    variant="tonal"
-                    @click="search.tag = tag.name"
-                  >
-                    {{ tag.name }}
-                  </VChip>
-                  <span v-if="task.tags.length > 3" class="text-caption text-disabled">
-                    +{{ task.tags.length - 3 }}
-                  </span>
-                </div>
-              </td>
-              <td>
-                <div class="d-flex align-center gap-1">
-                  <VChip size="small" :color="task.status?.color" variant="tonal">
-                    <VIcon icon="tabler-circle-filled" size="8" start />
-                    {{ task.status?.name }}
-                  </VChip>
-                  <VIcon v-if="task.is_blocked" icon="tabler-lock" color="warning" size="18">
-                    <VTooltip activator="parent">
-                      Blocked by {{ task.open_blockers_count }} unfinished task(s)
-                    </VTooltip>
-                  </VIcon>
-                </div>
-              </td>
-              <td>
-                <span class="d-flex align-center gap-1">
-                  <VIcon
-                    :icon="priorityIcon(task.priority?.value)"
-                    :color="priorityColor(task.priority?.value)"
-                    size="18"
-                  />
-                  {{ task.priority?.label }}
-                </span>
-              </td>
-              <td>
-                <div v-if="task.assignee" class="d-flex align-center gap-2">
-                  <VAvatar :color="avatarColor(task.assignee.id)" variant="tonal" size="30">
-                    <span class="text-sm font-weight-medium">{{ initials(task.assignee.name) }}</span>
-                  </VAvatar>
-                  <span>{{ task.assignee.name }}</span>
-                </div>
-                <span v-else class="text-disabled d-flex align-center gap-1">
-                  <VIcon icon="tabler-user-off" size="18" />
-                  Unassigned
-                </span>
-              </td>
-              <td>
-                <div>{{ formatDate(task.due_date) }}</div>
-                <div
-                  v-if="dueHint(task)"
-                  class="text-caption"
-                  :class="`text-${dueHint(task).color}`"
-                >
-                  {{ dueHint(task).text }}
-                </div>
-              </td>
-              <td style="min-inline-size: 7rem">
-                <template v-if="progressOf(task)">
-                  <div class="d-flex justify-space-between text-caption mb-1">
-                    <span>{{ progressOf(task).percent }}%</span>
-                    <span class="text-disabled">
-                      {{ progressOf(task).completed }}/{{ progressOf(task).total }}
-                    </span>
-                  </div>
-                  <VProgressLinear
-                    :model-value="progressOf(task).percent"
-                    :color="progressOf(task).percent === 100 ? 'success' : 'primary'"
-                    rounded
-                    height="6"
-                  />
-                </template>
-                <span v-else class="text-disabled">—</span>
-              </td>
-              <td class="text-end">
-                <IconBtn :to="{ name: 'task-task-id', params: { id: task.id } }">
-                  <VIcon icon="tabler-eye" />
-                  <VTooltip activator="parent">Open</VTooltip>
-                </IconBtn>
-                <IconBtn
-                  v-if="taskPermission?.delete && !task.archived_at"
-                  color="error"
-                  @click="taskStore.archive(task)"
-                >
-                  <VIcon icon="tabler-archive" />
-                  <VTooltip activator="parent">Archive</VTooltip>
-                </IconBtn>
-                <IconBtn
-                  v-if="taskPermission?.delete && task.archived_at"
-                  color="success"
-                  @click="taskStore.restore(task)"
-                >
-                  <VIcon icon="tabler-restore" />
-                  <VTooltip activator="parent">Restore</VTooltip>
-                </IconBtn>
-              </td>
-            </tr>
+              :task="task"
+              :selectable="!!taskPermission?.edit"
+              :tree="taskStore.isTreeView"
+            />
           </tbody>
         </VTable>
       </div>
@@ -647,6 +605,19 @@ onMounted(() => {
 
 .task-table tbody tr:hover {
   background: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.quick-add__input {
+  min-inline-size: 12rem;
+  border: none;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 0.9375rem;
+  outline: none;
+  padding-block: 6px;
+}
+
+.quick-add:focus-within {
+  background: rgba(var(--v-theme-primary), 0.04);
 }
 
 .row-selected {
