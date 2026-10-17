@@ -41,11 +41,7 @@ class RoleManageService
             $role->permissions()->sync($permissionIds);
             $user->role->subRoles()->syncWithoutDetaching($role->id);
 
-            $userRoleId = $user->role_id;
-            cache()->forget("role:{$userRoleId}:permission_all_ids");
-            cache()->forget("employee:{$userRoleId}:roles");
-            cache()->forget("employee:{$userRoleId}:role_ids");
-            cache()->forget("role:{$role->id}:permissions");
+            $this->forgetRoleCaches($role);
 
             $role->permissions_count = count($permissionIds);
 
@@ -81,9 +77,7 @@ class RoleManageService
             }
 
             $role->permissions_count = count($permissionIds);
-            $userRoleId = $user->role_id;
-            cache()->forget("role:{$userRoleId}:permission_all_ids");
-            cache()->forget("role:{$role->id}:permissions");
+            $this->forgetRoleCaches($role);
 
             return $this->loadData($role);
         });
@@ -95,11 +89,7 @@ class RoleManageService
             throw new ApiException('Could not delete!', 403);
         }
 
-        $userRoleId = auth('api')->user()->role_id;
-        cache()->forget("role:{$userRoleId}:permission_all_ids");
-        cache()->forget("employee:{$userRoleId}:roles");
-        cache()->forget("employee:{$userRoleId}:role_ids");
-        cache()->forget("role:{$role->id}:permissions");
+        $this->forgetRoleCaches($role);
 
         return $role->delete();
     }
@@ -145,6 +135,27 @@ class RoleManageService
         }
 
         return $role->get();
+    }
+
+    /**
+     * Clear the role's permission cache and the cached assignable roles and
+     * permissions of every role that can assign it.
+     */
+    private function forgetRoleCaches(Role $role): void
+    {
+        $parentRoleIds = $role->mainRoles()
+            ->pluck('roles.id')
+            ->push(auth('api')->user()->role_id)
+            ->unique();
+
+        foreach ($parentRoleIds as $parentRoleId) {
+            cache()->forget("role:{$parentRoleId}:permission_all_ids");
+            cache()->forget("employee:{$parentRoleId}:roles");
+            cache()->forget("employee:{$parentRoleId}:role_ids");
+        }
+
+        cache()->forget("role:{$role->id}:permissions");
+        cache()->forget("role:{$role->id}:permission_all_ids");
     }
 
     private function loadData(Role $role): Role
