@@ -324,20 +324,30 @@ class Task extends Model
             return true;
         }
 
+        // Uses the loaded units when a list already eager-loaded them.
+        $units = $this->relationLoaded('orgUnits') ? $this->orgUnits : $this->orgUnits()->get();
+
         if ($employeeId) {
             $departmentIds = getMyDepartmentIds($employeeId);
             $teamIds = getMyTeamIds($employeeId);
-            $supervises = ($departmentIds || $teamIds) && $this->orgUnits()
-                ->where(fn ($units) => $units->whereIn('department_id', $departmentIds ?: [0])
-                    ->orWhereIn('team_id', $teamIds ?: [0]))
-                ->exists();
+            $supervises = $units->contains(fn (TaskOrgUnit $unit) => in_array($unit->department_id, $departmentIds)
+                || in_array($unit->team_id, $teamIds));
             if ($supervises) {
                 return true;
             }
         }
 
-        return $user->check('all.task.access')
-            && self::withinOrgScope($this->orgUnits()->getQuery()->getQuery(), $user)->exists();
+        if (! $user->check('all.task.access')) {
+            return false;
+        }
+
+        $allCompanies = $user->check('all.company.access');
+        $allBranches = $user->check('all.branch.access');
+        $companyIds = $allCompanies ? [] : getMyCompanyIds($user->id);
+        $branchIds = $allBranches ? [] : getMyBranchIds($user->id);
+
+        return $units->contains(fn (TaskOrgUnit $unit) => ($allCompanies || in_array($unit->company_id, $companyIds))
+            && ($allBranches || $unit->branch_id === null || in_array($unit->branch_id, $branchIds)));
     }
 
     /**
@@ -424,6 +434,17 @@ class Task extends Model
 
             if (! empty($data['blocked'])) {
                 $q->whereHas('blockedBy', fn (Builder $sq) => $sq->withoutGlobalScopes()->open());
+            }
+
+            if (! empty($data['unassigned'])) {
+                $q->whereNull('tasks.assignee_id');
+            }
+
+            // Tree view: top-level tasks plus subtasks whose parent the user
+            // cannot see, so that no visible task is hidden under a parent.
+            if (! empty($data['tree_roots']) && ($viewer = auth('api')->user())) {
+                $q->where(fn (Builder $sq) => $sq->whereNull('tasks.parent_id')
+                    ->orWhereNotIn('tasks.parent_id', self::query()->accessible($viewer)->select('tasks.id')));
             }
 
             if (! empty($data['root_only'])) {

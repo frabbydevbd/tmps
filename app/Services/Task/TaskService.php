@@ -41,13 +41,34 @@ final class TaskService
         $sortBy = in_array($data['sort_by'] ?? null, Task::SORTABLE_COLUMNS, true) ? $data['sort_by'] : 'id';
         $sortDirection = ($data['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        return Task::with($this->listRelations())
+        $tasks = Task::with([
+            ...$this->listRelations(),
+            'orgUnits' => fn ($query) => $query->with(['company:id,name', 'branch:id,name', 'department:id,name', 'team:id,name'])
+                ->orderByRaw("CASE source WHEN 'assignee' THEN 0 WHEN 'member' THEN 1 ELSE 2 END")->orderBy('id'),
+        ])
             ->withCount($this->progressCounts())
             ->accessible()
             ->dataFilter($data)
             ->orderBy("tasks.{$sortBy}", $sortDirection)
             ->orderByDesc('tasks.id')
             ->paginate($data['paginate'] ?? config('app.paginate'));
+
+        // Lets the list offer inline edits only where the server would accept them.
+        $user = auth('api')->user();
+        $memberTaskIds = $user->employee_id
+            ? DB::table('task_members')->where('employee_id', $user->employee_id)
+                ->whereIn('task_id', $tasks->getCollection()->pluck('id'))->pluck('task_id')->all()
+            : [];
+        $tasks->getCollection()->each(function (Task $task) use ($user, $memberTaskIds) {
+            $manage = $task->isManageableBy($user);
+            $task->abilities = [
+                'manage' => $manage,
+                'transition' => $manage || in_array($task->id, $memberTaskIds),
+                'following' => null,
+            ];
+        });
+
+        return $tasks;
     }
 
     /**

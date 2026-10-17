@@ -227,3 +227,50 @@ test('a user without an employee record but with one company never has to choose
         ->assertCreated()
         ->assertJsonPath('data.company_id', $this->globex->id);
 });
+
+test('the list shows organization units and what the user may do', function () {
+    $assigned = $this->postJson(route('task.store'), ['title' => 'Designer work', 'assignee_id' => $this->designer->id, 'follower_ids' => [$this->me->id]])->json('data.id');
+    loginAs(['task.access', 'task.edit'], ['employee_id' => $this->designer->id]);
+
+    $row = collect($this->getJson(route('task.index'))->assertOk()->json('data'))->firstWhere('id', $assigned);
+
+    expect($row['org_units'][0]['department']['name'])->toBe('Marketing')
+        ->and($row['abilities']['manage'])->toBeTrue();
+
+    loginAs(['task.access', 'task.edit'], ['employee_id' => $this->me->id]);
+    $row = collect($this->getJson(route('task.index'))->assertOk()->json('data'))->firstWhere('id', $assigned);
+    expect($row['abilities'])->toMatchArray(['manage' => false, 'transition' => false]);
+});
+
+test('unassigned tasks can be filtered', function () {
+    $this->postJson(route('task.store'), ['title' => 'Assigned', 'assignee_id' => $this->designer->id]);
+    $loose = $this->postJson(route('task.store'), ['title' => 'Nobody yet'])->json('data.id');
+
+    $this->getJson(route('task.index', ['unassigned' => 1]))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $loose);
+});
+
+test('tree roots include subtasks whose parent the user cannot see', function () {
+    $hiddenParent = Task::factory()->createdBy(createUser())->create(['company_id' => $this->acme->id, 'title' => 'Hidden parent']);
+    Task::factory()->createdBy(createUser())->create(['company_id' => $this->acme->id, 'parent_id' => $hiddenParent->id, 'assignee_id' => $this->designer->id, 'title' => 'Designer subtask']);
+    $visibleParent = Task::factory()->createdBy(createUser())->create(['company_id' => $this->acme->id, 'assignee_id' => $this->designer->id, 'title' => 'Designer parent']);
+    Task::factory()->createdBy(createUser())->create(['company_id' => $this->acme->id, 'parent_id' => $visibleParent->id, 'assignee_id' => $this->designer->id, 'title' => 'Nested under visible']);
+    loginAs(['task.access'], ['employee_id' => $this->designer->id]);
+
+    $roots = collect($this->getJson(route('task.index', ['tree_roots' => 1]))->assertOk()->json('data'))->pluck('title');
+
+    expect($roots->sort()->values()->all())->toBe(['Designer parent', 'Designer subtask']);
+});
+
+test('children of a task can be listed to expand the tree', function () {
+    $parent = $this->postJson(route('task.store'), ['title' => 'Parent'])->json('data.id');
+    $this->postJson(route('task.subtask.store', $parent), ['title' => 'Child one']);
+    $this->postJson(route('task.subtask.store', $parent), ['title' => 'Child two']);
+
+    $this->getJson(route('task.index', ['tree_roots' => 1]))
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.subtasks_count', 2);
+    $this->getJson(route('task.index', ['parent_id' => $parent]))->assertJsonCount(2, 'data');
+});
