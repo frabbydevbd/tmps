@@ -409,7 +409,9 @@ test('a follower can view but not manage a task', function () {
     restrictTaskUser($this->user);
     $this->task->followers()->attach($this->employee->id);
 
-    $this->getJson(route('task.show', $this->task->id))->assertOk();
+    $this->getJson(route('task.show', $this->task->id))
+        ->assertOk()
+        ->assertJsonPath('data.abilities', ['manage' => false, 'transition' => false, 'following' => true]);
     $this->putJson(route('task.update', $this->task->id), taskPayload(['lock_version' => 0]))->assertForbidden();
     transitionTask($this->task, $this->statuses['in_progress'])->assertForbidden();
 });

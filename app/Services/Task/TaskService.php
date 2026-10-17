@@ -99,6 +99,13 @@ final class TaskService
 
         $task->setRelation('allowedStatuses', $this->allowedStatuses($task));
 
+        $user = auth('api')->user();
+        $task->abilities = [
+            'manage' => $task->isManageableBy($user),
+            'transition' => $task->isTransitionableBy($user),
+            'following' => $user->employee_id !== null && $task->followers->contains('id', $user->employee_id),
+        ];
+
         return $task;
     }
 

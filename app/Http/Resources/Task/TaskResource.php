@@ -62,6 +62,7 @@ class TaskResource extends JsonResource
             'archived_at' => $this->archived_at,
             'archivedBy' => $this->whenLoaded('archivedBy', fn () => $this->archivedBy ? new CreatedOrUpdatedByResource($this->archivedBy) : null),
             'lock_version' => $this->when(isset($this->lock_version), $this->lock_version),
+            'abilities' => $this->when(isset($this->abilities), fn () => $this->abilities),
             'createdBy' => $this->whenLoaded('createdBy', fn () => $this->createdBy ? new CreatedOrUpdatedByResource($this->createdBy) : null),
             'updatedBy' => $this->whenLoaded('updatedBy', fn () => $this->updatedBy ? new CreatedOrUpdatedByResource($this->updatedBy) : null),
             'created_at' => $this->when($this->created_at, $this->created_at),

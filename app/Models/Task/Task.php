@@ -47,6 +47,14 @@ class Task extends Model
 
     protected $guarded = ['id'];
 
+    /**
+     * What the current user may do with this task, computed for responses only
+     * and never persisted.
+     *
+     * @var array{manage: bool, transition: bool, following: bool}|null
+     */
+    public ?array $abilities = null;
+
     protected function casts(): array
     {
         return [
