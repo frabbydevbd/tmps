@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\v1\Task;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Task\TaskBulkRequest;
 use App\Http\Requests\Task\TaskRequest;
 use App\Http\Requests\Task\TaskTransitionRequest;
 use App\Http\Resources\Employee\Employee\EmployeeResource;
 use App\Http\Resources\Task\TaskActivityResource;
 use App\Http\Resources\Task\TaskResource;
 use App\Models\Task\Task;
+use App\Services\Task\TaskBulkService;
 use App\Services\Task\TaskService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -62,6 +64,18 @@ class TaskController extends Controller
         $data = $this->service->archiveTask($task, $reason);
 
         return successResponse(new TaskResource($data), 'Successfully archived.');
+    }
+
+    public function bulk(TaskBulkRequest $request, TaskBulkService $bulkService): JsonResponse
+    {
+        $result = $bulkService->apply($request->validated());
+        $succeeded = count($result['succeeded']);
+        $failed = count($result['failed']);
+        $message = $failed
+            ? "{$succeeded} task(s) updated, {$failed} could not be changed."
+            : "{$succeeded} task(s) updated.";
+
+        return successResponse($result, $message);
     }
 
     public function duplicate(Request $request, Task $task): JsonResponse

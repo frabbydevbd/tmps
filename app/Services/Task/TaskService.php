@@ -338,6 +338,34 @@ final class TaskService
         return $this->showTask($task->refresh());
     }
 
+    /**
+     * Update only the given fields, keeping everything else as it is now.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    public function applyChanges(Task $task, array $changes): Task
+    {
+        $task->refresh();
+
+        return $this->updateTask([
+            'title' => $task->title,
+            'description' => $task->description,
+            'acceptance_criteria' => $task->acceptance_criteria,
+            'company_id' => $task->company_id,
+            'branch_id' => $task->branch_id,
+            'department_id' => $task->department_id,
+            'team_id' => $task->team_id,
+            'parent_id' => $task->parent_id,
+            'priority' => $task->priority,
+            'assignee_id' => $task->assignee_id,
+            'start_date' => $task->start_date?->toDateString(),
+            'due_date' => $task->due_date?->toDateString(),
+            'estimate_minutes' => $task->estimate_minutes,
+            'lock_version' => $task->lock_version,
+            ...$changes,
+        ], $task);
+    }
+
     public function archiveTask(Task $task, ?string $reason): Task
     {
         $this->assertManageable($task, auth('api')->user());

@@ -92,6 +92,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
         Route::get('assignable-employees', [TaskController::class, 'assignableEmployees'])->middleware('permission:task.access')->name('task.assignable-employees');
 
+        Route::post('bulk', [TaskController::class, 'bulk'])->middleware('permission:task.edit')->name('task.bulk');
         Route::apiResource('task', TaskController::class)->middleware('permission:task');
         Route::prefix('task/{task}')->group(function () {
             Route::post('duplicate', [TaskController::class, 'duplicate'])->middleware('permission:task.create')->name('task.duplicate');

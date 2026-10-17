@@ -470,25 +470,7 @@ class TaskDemoSeeder extends Seeder
 
     private function update(Task $task, array $changes): Task
     {
-        $task->refresh();
-
-        return $this->tasks->updateTask([
-            'title' => $task->title,
-            'description' => $task->description,
-            'acceptance_criteria' => $task->acceptance_criteria,
-            'company_id' => $task->company_id,
-            'branch_id' => $task->branch_id,
-            'department_id' => $task->department_id,
-            'team_id' => $task->team_id,
-            'parent_id' => $task->parent_id,
-            'priority' => $task->priority,
-            'assignee_id' => $task->assignee_id,
-            'start_date' => $task->start_date?->toDateString(),
-            'due_date' => $task->due_date?->toDateString(),
-            'estimate_minutes' => $task->estimate_minutes,
-            'lock_version' => $task->lock_version,
-            ...$changes,
-        ], $task);
+        return $this->tasks->applyChanges($task, $changes);
     }
 
     /**
