@@ -25,6 +25,16 @@ class TaskController extends Controller
         return TaskResource::collection($data);
     }
 
+    public function summary(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'company_id' => 'nullable|integer',
+            'involvement' => 'nullable|in:assigned,created,supporting,following',
+        ]);
+
+        return successResponse($this->service->getTaskSummary($filters));
+    }
+
     public function store(TaskRequest $request): JsonResponse
     {
         $data = $this->service->storeTask($request->validated());

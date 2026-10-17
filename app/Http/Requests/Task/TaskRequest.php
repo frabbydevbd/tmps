@@ -65,6 +65,24 @@ class TaskRequest extends FormRequest
     /**
      * @return array<string, string>
      */
+    public function attributes(): array
+    {
+        return [
+            'company_id' => 'company',
+            'branch_id' => 'branch',
+            'department_id' => 'department',
+            'team_id' => 'team',
+            'parent_id' => 'parent task',
+            'assignee_id' => 'assignee',
+            'member_ids.*' => 'supporting member',
+            'follower_ids.*' => 'follower',
+            'estimate_minutes' => 'estimate',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
     public function messages(): array
     {
         return [

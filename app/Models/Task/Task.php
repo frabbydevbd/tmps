@@ -248,6 +248,20 @@ class Task extends Model
                 }
             }
 
+            $user = auth('api')->user();
+            $employeeId = $user?->employee_id ?? 0;
+            match ($data['involvement'] ?? null) {
+                'assigned' => $q->where('tasks.assignee_id', $employeeId),
+                'created' => $q->where('tasks.created_by', $user?->id ?? 0),
+                'supporting' => $q->whereExists(fn ($sub) => $sub->selectRaw('1')->from('task_members')
+                    ->whereColumn('task_members.task_id', 'tasks.id')
+                    ->where('task_members.employee_id', $employeeId)),
+                'following' => $q->whereExists(fn ($sub) => $sub->selectRaw('1')->from('task_followers')
+                    ->whereColumn('task_followers.task_id', 'tasks.id')
+                    ->where('task_followers.employee_id', $employeeId)),
+                default => null,
+            };
+
             if (! empty($data['created_by'])) {
                 $q->where('tasks.created_by', $data['created_by']);
             }
@@ -266,6 +280,10 @@ class Task extends Model
 
             if (! empty($data['due_to'])) {
                 $q->whereDate('tasks.due_date', '<=', $data['due_to']);
+            }
+
+            if (! empty($data['completed_from'])) {
+                $q->whereDate('tasks.completed_at', '>=', $data['completed_from']);
             }
 
             if (! empty($data['overdue'])) {

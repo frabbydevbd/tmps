@@ -4,6 +4,9 @@ namespace App\Services\Task;
 
 use App\Exceptions\ApiException;
 use App\Models\Employee\Employee;
+use App\Models\Organization\Branch;
+use App\Models\Organization\Department;
+use App\Models\Organization\Team;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\User;
@@ -36,6 +39,33 @@ final class TaskService
             ->orderBy("tasks.{$sortBy}", $sortDirection)
             ->orderByDesc('tasks.id')
             ->paginate($data['paginate'] ?? config('app.paginate'));
+    }
+
+    /**
+     * Counts for the task list header, using the same visibility rules as the
+     * list. Archived tasks are excluded.
+     *
+     * @return array{open: int, in_progress: int, overdue: int, due_this_week: int, completed_this_week: int}
+     */
+    public function getTaskSummary(array $data): array
+    {
+        $filters = array_intersect_key($data, array_flip(['company_id', 'involvement']));
+        $query = fn () => Task::accessible()->dataFilter($filters);
+        $closedStatusIds = TaskStatus::whereIn('category', TaskStatus::CLOSED_CATEGORIES)->pluck('id');
+        $activeStatusIds = TaskStatus::whereIn('category', [TaskStatus::CATEGORY_IN_PROGRESS, TaskStatus::CATEGORY_REVIEW])->pluck('id');
+        $doneStatusIds = TaskStatus::where('category', TaskStatus::CATEGORY_DONE)->pluck('id');
+
+        return [
+            'open' => $query()->whereNotIn('task_status_id', $closedStatusIds)->count(),
+            'in_progress' => $query()->whereIn('task_status_id', $activeStatusIds)->count(),
+            'overdue' => $query()->whereNotIn('task_status_id', $closedStatusIds)
+                ->whereDate('due_date', '<', today())->count(),
+            'due_this_week' => $query()->whereNotIn('task_status_id', $closedStatusIds)
+                ->whereDate('due_date', '>=', today())
+                ->whereDate('due_date', '<=', today()->addDays(6))->count(),
+            'completed_this_week' => $query()->whereIn('task_status_id', $doneStatusIds)
+                ->where('completed_at', '>=', now()->subDays(7))->count(),
+        ];
     }
 
     public function storeTask(array $data): Task
@@ -280,7 +310,7 @@ final class TaskService
 
         if (! $task->followers()->whereKey($user->employee_id)->exists()) {
             $task->followers()->attach($user->employee_id, ['created_by' => $user->id]);
-            $this->activityService->record($task, 'follower_added', ['employee_id' => ['to' => $user->employee_id]]);
+            $this->activityService->record($task, 'follower_added', ['employees' => ['to' => $this->describeEmployees([$user->employee_id])]]);
         }
 
         return $this->showTask($task);
@@ -290,7 +320,7 @@ final class TaskService
     {
         $user = auth('api')->user();
         if ($user->employee_id && $task->followers()->detach($user->employee_id)) {
-            $this->activityService->record($task, 'follower_removed', ['employee_id' => ['from' => $user->employee_id]]);
+            $this->activityService->record($task, 'follower_removed', ['employees' => ['from' => $this->describeEmployees([$user->employee_id])]]);
         }
 
         return $this->showTask($task);
@@ -497,6 +527,9 @@ final class TaskService
     }
 
     /**
+     * Changed tracked fields. References are stored with their display name so
+     * the history stays readable after the referenced record changes.
+     *
      * @return array<string, array{from: mixed, to: mixed}>
      */
     private function trackedChanges(Task $task): array
@@ -504,16 +537,49 @@ final class TaskService
         $changes = [];
         foreach (self::TRACKED_FIELDS as $field) {
             if ($task->isDirty($field)) {
-                $from = $task->getOriginal($field);
-                $to = $task->getAttribute($field);
                 $changes[$field] = [
-                    'from' => $from instanceof \DateTimeInterface ? $from->format('Y-m-d') : $from,
-                    'to' => $to instanceof \DateTimeInterface ? $to->format('Y-m-d') : $to,
+                    'from' => $this->describeValue($field, $task->getOriginal($field)),
+                    'to' => $this->describeValue($field, $task->getAttribute($field)),
                 ];
             }
         }
 
         return $changes;
+    }
+
+    private function describeValue(string $field, mixed $value): mixed
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        $model = match ($field) {
+            'assignee_id' => Employee::class,
+            'branch_id' => Branch::class,
+            'department_id' => Department::class,
+            'team_id' => Team::class,
+            'parent_id' => Task::class,
+            default => null,
+        };
+
+        if (! $model || $value === null) {
+            return $value;
+        }
+
+        $record = $model::withoutGlobalScopes()->find($value);
+
+        return ['id' => (int) $value, 'name' => $model === Task::class ? $record?->code : $record?->name];
+    }
+
+    /**
+     * @param  array<int, int>  $employeeIds
+     * @return array<int, array{id: int, name: string|null}>
+     */
+    private function describeEmployees(array $employeeIds): array
+    {
+        $names = Employee::withoutGlobalScopes()->whereIn('id', $employeeIds)->pluck('name', 'id');
+
+        return array_map(fn (int $id) => ['id' => $id, 'name' => $names[$id] ?? null], $employeeIds);
     }
 
     /**
@@ -529,12 +595,12 @@ final class TaskService
 
         if ($attached) {
             $task->{$relation}()->attach($attached, ['created_by' => $user->id]);
-            $this->activityService->record($task, "{$singular}_added", ['employee_ids' => ['to' => $attached]]);
+            $this->activityService->record($task, "{$singular}_added", ['employees' => ['to' => $this->describeEmployees($attached)]]);
         }
 
         if ($detached) {
             $task->{$relation}()->detach($detached);
-            $this->activityService->record($task, "{$singular}_removed", ['employee_ids' => ['from' => $detached]]);
+            $this->activityService->record($task, "{$singular}_removed", ['employees' => ['from' => $this->describeEmployees($detached)]]);
         }
     }
 

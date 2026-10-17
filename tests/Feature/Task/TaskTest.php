@@ -236,7 +236,7 @@ test('can update a task and its changes are recorded', function () {
 
     $activity = $this->task->activities()->where('event', 'updated')->first();
     expect($activity->changes['title']['to'])->toBe('Renamed task')
-        ->and($activity->changes['assignee_id'])->toBe(['from' => null, 'to' => $assignee->id])
+        ->and($activity->changes['assignee_id'])->toBe(['from' => null, 'to' => ['id' => $assignee->id, 'name' => $assignee->name]])
         ->and($activity->user_id)->toBe($this->user->id);
 });
 
@@ -280,7 +280,9 @@ test('updating members and followers records who was added and removed', functio
         'lock_version' => 0,
     ]))->assertOk()->assertJsonPath('data.members.0.id', $second->id);
 
-    expect($this->task->activities()->pluck('event')->all())->toContain('member_added', 'member_removed');
+    expect($this->task->activities()->pluck('event')->all())->toContain('member_added', 'member_removed')
+        ->and($this->task->activities()->where('event', 'member_added')->first()->changes['employees']['to'])
+        ->toBe([['id' => $second->id, 'name' => $second->name]]);
 });
 
 /**
@@ -477,4 +479,56 @@ test('active tasks lookup excludes archived tasks and the given task', function 
         ->assertOk()
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $other->id);
+});
+
+/**
+ * Summary and involvement filters
+ */
+test('the summary counts open, active, overdue, upcoming and recently completed tasks', function () {
+    $base = ['company_id' => $this->company->id, 'start_date' => null];
+    Task::factory()->create([...$base, 'task_status_id' => $this->statuses['in_progress'], 'due_date' => now()->subDay()->toDateString()]);
+    Task::factory()->create([...$base, 'due_date' => now()->addDays(3)->toDateString()]);
+    Task::factory()->create([...$base, 'task_status_id' => $this->statuses['done'], 'completed_at' => now()->subDay(), 'due_date' => now()->subDays(2)->toDateString()]);
+    Task::factory()->archived()->create([...$base, 'due_date' => now()->subDay()->toDateString()]);
+
+    $this->getJson(route('task.summary'))
+        ->assertOk()
+        ->assertJsonPath('data', [
+            'open' => 3,
+            'in_progress' => 1,
+            'overdue' => 1,
+            'due_this_week' => 1,
+            'completed_this_week' => 1,
+        ]);
+});
+
+test('can filter tasks by the current user involvement', function (string $involvement) {
+    $byOther = Task::factory()->createdBy($this->otherUser);
+    $assigned = $byOther->create(['company_id' => $this->company->id, 'assignee_id' => $this->employee->id]);
+    $following = $byOther->create(['company_id' => $this->company->id]);
+    $following->followers()->attach($this->employee->id);
+    $created = Task::factory()->create(['company_id' => $this->company->id]);
+
+    $expected = ['assigned' => $assigned, 'following' => $following, 'created' => $created][$involvement];
+
+    $this->getJson(route('task.index', ['involvement' => $involvement]))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $expected->id);
+})->with(['assigned', 'following', 'created']);
+
+test('can filter tasks completed since a date', function () {
+    $recent = Task::factory()->create(['company_id' => $this->company->id, 'task_status_id' => $this->statuses['done'], 'completed_at' => now()->subDay()]);
+    Task::factory()->create(['company_id' => $this->company->id, 'task_status_id' => $this->statuses['done'], 'completed_at' => now()->subDays(20)]);
+
+    $this->getJson(route('task.index', ['completed_from' => now()->subDays(7)->toDateString()]))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $recent->id);
+});
+
+test('validation messages use readable field names', function () {
+    $this->postJson(route('task.store'), ['title' => 'Missing company', 'priority' => Task::PRIORITY_LOW])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.company_id.0', 'The company field is required.');
 });

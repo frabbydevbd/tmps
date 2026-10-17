@@ -80,6 +80,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::apiResource('task-status', TaskStatusController::class)->middleware('permission:task-status');
         Route::get('active/task-statuses', [TaskStatusController::class, 'getActiveTaskStatus'])->middleware('permission:task.access')->name('task-status.active');
 
+        Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
         Route::get('assignable-employees', [TaskController::class, 'assignableEmployees'])->middleware('permission:task.access')->name('task.assignable-employees');
 
