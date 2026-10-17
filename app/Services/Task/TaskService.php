@@ -18,6 +18,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class TaskService
 {
@@ -29,7 +30,10 @@ final class TaskService
         'estimate_minutes', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id',
     ];
 
-    public function __construct(protected TaskActivityService $activityService) {}
+    public function __construct(
+        protected TaskActivityService $activityService,
+        protected TaskOrgUnitService $orgUnits,
+    ) {}
 
     public function getAllTask(array $data): LengthAwarePaginator
     {
@@ -83,28 +87,28 @@ final class TaskService
 
         return $this->once($data['request_id'] ?? null, 'store', function () use ($data) {
             $user = auth('api')->user();
-            $this->assertOrganizationAccessible($data, $user);
 
             $checklist = array_values(array_filter(array_map('trim', $data['checklist'] ?? [])));
             $subtasks = $data['subtasks'] ?? [];
-            $template = $this->resolveTemplate($data['template_id'] ?? null, $data['company_id']);
+            $memberIds = array_values(array_unique($data['member_ids'] ?? []));
+            $followerIds = array_values(array_unique($data['follower_ids'] ?? []));
+            $tagNames = $data['tags'] ?? [];
 
-            $parent = $this->resolveParent($data['parent_id'] ?? null, $data['company_id']);
+            $this->assertAssignableEmployees(
+                array_filter([$data['assignee_id'] ?? null, ...$memberIds, ...$followerIds, ...array_column($subtasks, 'assignee_id')]),
+            );
+
+            $parent = isset($data['parent_id']) ? $this->resolveParent($data['parent_id']) : null;
+            $data['company_id'] = $this->resolveHomeCompany($data, $parent, $user);
+            $data['priority'] ??= Task::PRIORITY_MEDIUM;
             $depth = $parent ? $this->depthOf($parent) + 1 : 1;
             if ($depth + ($subtasks ? 1 : 0) > Task::MAX_DEPTH) {
                 throw new ApiException('Subtasks can be nested at most '.Task::MAX_DEPTH.' levels deep.', 422);
             }
 
-            $memberIds = array_values(array_unique($data['member_ids'] ?? []));
-            $followerIds = array_values(array_unique($data['follower_ids'] ?? []));
-            $tagNames = $data['tags'] ?? [];
-            unset($data['member_ids'], $data['follower_ids'], $data['tags'], $data['lock_version'],
-                $data['checklist'], $data['subtasks'], $data['template_id'], $data['request_id']);
-
-            $this->assertAssignableEmployees(
-                array_filter([$data['assignee_id'] ?? null, ...$memberIds, ...$followerIds, ...array_column($subtasks, 'assignee_id')]),
-                $data['company_id']
-            );
+            $template = $this->resolveTemplate($data['template_id'] ?? null, $data['company_id']);
+            unset($data['member_ids'], $data['follower_ids'], $data['tags'], $data['lock_version'], $data['checklist'],
+                $data['subtasks'], $data['template_id'], $data['request_id'], $data['branch_id'], $data['department_id'], $data['team_id']);
 
             $statusId = $this->defaultStatusId();
 
@@ -120,13 +124,11 @@ final class TaskService
                 $task->followers()->attach($followerIds, ['created_by' => $user->id]);
                 $task->tags()->attach($this->resolveTagIds($task->company_id, $tagNames));
                 $this->createChecklist($task, $checklist);
+                $this->orgUnits->sync($task);
 
                 foreach ($subtasks as $subtask) {
-                    $this->createTaskRecord([
+                    $child = $this->createTaskRecord([
                         'company_id' => $task->company_id,
-                        'branch_id' => $task->branch_id,
-                        'department_id' => $task->department_id,
-                        'team_id' => $task->team_id,
                         'parent_id' => $task->id,
                         'title' => $subtask['title'],
                         'priority' => $subtask['priority'] ?? $task->priority,
@@ -137,6 +139,7 @@ final class TaskService
                         'origin_type' => $task->origin_type,
                         'origin_id' => $task->origin_id,
                     ]);
+                    $this->orgUnits->sync($child);
                 }
 
                 return $task;
@@ -144,6 +147,78 @@ final class TaskService
 
             return $this->showTask($task);
         });
+    }
+
+    /**
+     * Jira-style child task under a parent the user manages. Needs no general
+     * create permission: managing the parent is enough.
+     */
+    public function createSubtask(Task $parent, array $data): Task
+    {
+        $this->assertWritable($parent);
+        $this->assertManageable($parent, auth('api')->user());
+
+        return $this->storeTask([
+            ...array_intersect_key($data, array_flip(['title', 'description', 'priority', 'assignee_id', 'due_date', 'estimate_minutes', 'request_id'])),
+            'priority' => $data['priority'] ?? $parent->priority,
+            'parent_id' => $parent->id,
+        ]);
+    }
+
+    /**
+     * What the quick-create form needs to know: the user's own employee unit
+     * (tasks without an assignee go there), or, without one, the companies
+     * they may pick from.
+     *
+     * @return array<string, mixed>
+     */
+    public function createContext(): array
+    {
+        $user = auth('api')->user();
+        $employee = $user->employee_id
+            ? Employee::query()->with(['company:id,name', 'department:id,name', 'team:id,name'])->find($user->employee_id)
+            : null;
+
+        return [
+            'employee' => $employee?->company_id ? [
+                'id' => $employee->id,
+                'name' => $employee->name,
+                'company' => $employee->company ? ['id' => $employee->company->id, 'name' => $employee->company->name] : null,
+                'department' => $employee->department ? ['id' => $employee->department->id, 'name' => $employee->department->name] : null,
+                'team' => $employee->team ? ['id' => $employee->team->id, 'name' => $employee->team->name] : null,
+            ] : null,
+            'needs_company' => ! $employee?->company_id,
+        ];
+    }
+
+    /**
+     * Home company: a subtask's parent company, else the chosen company, else
+     * the assignee's, else the creator's. A chosen company must be accessible.
+     */
+    private function resolveHomeCompany(array $data, ?Task $parent, User $user): int
+    {
+        if ($parent) {
+            if (! empty($data['company_id']) && $data['company_id'] !== $parent->company_id) {
+                throw new ApiException('A subtask must belong to the same company as its parent.', 422);
+            }
+
+            return $parent->company_id;
+        }
+
+        if (! empty($data['company_id'])) {
+            isCompanyAccessible($data['company_id'], $user);
+
+            return $data['company_id'];
+        }
+
+        $companyId = (! empty($data['assignee_id']) ? Employee::withoutGlobalScopes()->whereKey($data['assignee_id'])->value('company_id') : null)
+            ?? ($user->employee_id ? Employee::withoutGlobalScopes()->whereKey($user->employee_id)->value('company_id') : null);
+
+        if (! $companyId) {
+            throw ValidationException::withMessages(['company_id' => 'Choose a company for this task.']);
+        }
+
+        return (int) $companyId;
     }
 
     /**
@@ -155,11 +230,6 @@ final class TaskService
     public function duplicateTask(Task $source, array $options): Task
     {
         return $this->once($options['request_id'] ?? null, "duplicate:{$source->id}", function () use ($source, $options) {
-            $this->assertOrganizationAccessible([
-                'company_id' => $source->company_id,
-                'branch_id' => $source->branch_id,
-            ], auth('api')->user());
-
             $parentId = $source->parent_id
                 && Task::accessible()->whereKey($source->parent_id)->whereNull('archived_at')->exists()
                 ? $source->parent_id
@@ -193,10 +263,10 @@ final class TaskService
      */
     private function copyTask(Task $original, ?int $parentId, array $options, int $statusId, string $title, int &$skippedPeople): Task
     {
-        $assignable = function (array $employeeIds) use ($original, &$skippedPeople): array {
+        $assignable = function (array $employeeIds) use (&$skippedPeople): array {
             $employeeIds = array_values(array_filter($employeeIds));
             $allowed = $employeeIds
-                ? $this->assignableEmployeeQuery($original->company_id)->whereIn('id', $employeeIds)->pluck('id')->all()
+                ? $this->assignableEmployeeQuery()->whereIn('id', $employeeIds)->pluck('id')->all()
                 : [];
             $skippedPeople += count($employeeIds) - count($allowed);
 
@@ -208,9 +278,6 @@ final class TaskService
 
         $copy = $this->createTaskRecord([
             'company_id' => $original->company_id,
-            'branch_id' => $original->branch_id,
-            'department_id' => $original->department_id,
-            'team_id' => $original->team_id,
             'parent_id' => $parentId,
             'title' => $title,
             'description' => $original->description,
@@ -238,6 +305,7 @@ final class TaskService
         if (! empty($options['include_checklist'])) {
             $this->createChecklist($copy, $original->checklistItems()->pluck('title')->all());
         }
+        $this->orgUnits->sync($copy);
         if (! empty($options['include_subtasks'])) {
             $original->children()->accessible()->whereNull('tasks.archived_at')->orderBy('tasks.id')->get()
                 ->each(fn (Task $child) => $this->copyTask($child, $copy->id, $options, $statusId, $child->title, $skippedPeople));
@@ -256,6 +324,8 @@ final class TaskService
             'members:id,name,code,image',
             'followers:id,name,code,image',
             'archivedBy:id,name,image,email',
+            'orgUnits' => fn ($query) => $query->with(['company:id,name', 'branch:id,name', 'department:id,name', 'team:id,name', 'employee:id,name'])
+                ->orderByRaw("CASE source WHEN 'assignee' THEN 0 WHEN 'member' THEN 1 ELSE 2 END")->orderBy('id'),
             'checklistItems.completedBy:id,name,image,email',
             'blockedBy' => fn ($query) => $query->accessible()->with('status:id,name,category,color')
                 ->select('tasks.id', 'tasks.code', 'tasks.title', 'tasks.task_status_id', 'tasks.archived_at', 'tasks.due_date'),
@@ -288,6 +358,10 @@ final class TaskService
         return $task;
     }
 
+    /**
+     * Update the given fields only (Jira-style inline edits send one field at
+     * a time). lock_version guards against overwriting someone else's change.
+     */
     public function updateTask(array $data, Task $task): Task
     {
         $data = $this->normalizeIds($data);
@@ -295,35 +369,39 @@ final class TaskService
         $this->assertWritable($task);
         $this->assertManageable($task, $user);
 
-        if ($data['company_id'] !== $task->company_id) {
-            throw new ApiException('The company of an existing task cannot be changed.', 422);
-        }
-        $this->assertOrganizationAccessible($data, $user);
-
         $memberIds = array_key_exists('member_ids', $data) ? array_values(array_unique($data['member_ids'] ?? [])) : null;
         $followerIds = array_key_exists('follower_ids', $data) ? array_values(array_unique($data['follower_ids'] ?? [])) : null;
         $tagNames = array_key_exists('tags', $data) ? ($data['tags'] ?? []) : null;
         $expectedVersion = (int) $data['lock_version'];
-        unset($data['member_ids'], $data['follower_ids'], $data['tags'], $data['lock_version'], $data['company_id']);
+        $fields = array_intersect_key($data, array_flip(self::TRACKED_FIELDS));
+        unset($fields['branch_id'], $fields['department_id'], $fields['team_id']);
 
         $newEmployeeIds = array_filter([
-            ($data['assignee_id'] ?? null) !== $task->assignee_id ? ($data['assignee_id'] ?? null) : null,
+            array_key_exists('assignee_id', $fields) && $fields['assignee_id'] !== $task->assignee_id ? $fields['assignee_id'] : null,
             ...array_diff($memberIds ?? [], $task->members()->pluck('employees.id')->all()),
             ...array_diff($followerIds ?? [], $task->followers()->pluck('employees.id')->all()),
         ]);
-        $this->assertAssignableEmployees($newEmployeeIds, $task->company_id);
+        $this->assertAssignableEmployees($newEmployeeIds);
 
-        DB::transaction(function () use ($task, $data, $memberIds, $followerIds, $tagNames, $expectedVersion, $user) {
+        if ($memberIds !== null && in_array($fields['assignee_id'] ?? $task->assignee_id, $memberIds, true)) {
+            throw ValidationException::withMessages(['member_ids' => 'The primary assignee cannot also be a supporting member.']);
+        }
+
+        DB::transaction(function () use ($task, $fields, $memberIds, $followerIds, $tagNames, $expectedVersion, $user) {
             $locked = Task::withoutGlobalScopes()->lockForUpdate()->findOrFail($task->id);
             if ($locked->lock_version !== $expectedVersion) {
                 throw new ApiException('This task was changed by someone else. Reload it and try again.', 409);
             }
 
-            if (($data['parent_id'] ?? null) !== $locked->parent_id) {
-                $this->assertValidParent($locked, $data['parent_id'] ?? null);
+            if (array_key_exists('parent_id', $fields) && $fields['parent_id'] !== $locked->parent_id) {
+                $this->assertValidParent($locked, $fields['parent_id']);
             }
 
-            $task->fill($data);
+            $task->fill($fields);
+            if ($task->start_date && $task->due_date && $task->due_date->lt($task->start_date)) {
+                throw ValidationException::withMessages(['due_date' => 'The due date cannot be before the start date.']);
+            }
+
             $changes = $this->trackedChanges($task);
             $task->lock_version = $locked->lock_version + 1;
             $task->save();
@@ -343,6 +421,10 @@ final class TaskService
             if ($tagNames !== null) {
                 $this->syncTags($task, $tagNames);
             }
+
+            if (array_key_exists('assignee_id', $changes) || $memberIds !== null) {
+                $this->orgUnits->sync($task);
+            }
         });
 
         return $this->showTask($task->refresh());
@@ -357,23 +439,7 @@ final class TaskService
     {
         $task->refresh();
 
-        return $this->updateTask([
-            'title' => $task->title,
-            'description' => $task->description,
-            'acceptance_criteria' => $task->acceptance_criteria,
-            'company_id' => $task->company_id,
-            'branch_id' => $task->branch_id,
-            'department_id' => $task->department_id,
-            'team_id' => $task->team_id,
-            'parent_id' => $task->parent_id,
-            'priority' => $task->priority,
-            'assignee_id' => $task->assignee_id,
-            'start_date' => $task->start_date?->toDateString(),
-            'due_date' => $task->due_date?->toDateString(),
-            'estimate_minutes' => $task->estimate_minutes,
-            'lock_version' => $task->lock_version,
-            ...$changes,
-        ], $task);
+        return $this->updateTask([...$changes, 'lock_version' => $task->lock_version], $task);
     }
 
     public function archiveTask(Task $task, ?string $reason): Task
@@ -558,12 +624,14 @@ final class TaskService
      */
     public function getAssignableEmployees(array $data): Collection
     {
-        return $this->assignableEmployeeQuery($data['company_id'] ?? null)
+        return $this->assignableEmployeeQuery()
+            ->with(['company:id,name', 'department:id,name', 'team:id,name'])
+            ->when(! empty($data['company_id']), fn (Builder $q) => $q->where('company_id', $data['company_id']))
             ->when(! empty($data['search_data']), fn (Builder $q) => $q->where(function (Builder $sq) use ($data) {
                 $sq->where('name', 'like', '%'.$data['search_data'].'%')
                     ->orWhere('code', 'like', '%'.$data['search_data'].'%');
             }))
-            ->select('id', 'name', 'code', 'image')
+            ->select('id', 'name', 'code', 'image', 'company_id', 'department_id', 'team_id')
             ->orderBy('name')
             ->limit(50)
             ->get();
@@ -676,37 +744,29 @@ final class TaskService
         return $data;
     }
 
-    private function assignableEmployeeQuery(?int $companyId): Builder
+    /**
+     * Active employees inside the user's company/branch scope. People from
+     * several companies may work on one task when the user can reach them all.
+     */
+    private function assignableEmployeeQuery(): Builder
     {
-        return Employee::query()
-            ->where('is_active', true)
-            ->when($companyId, fn (Builder $q) => $q->where(fn (Builder $sq) => $sq
-                ->where('company_id', $companyId)
-                ->orWhereNull('company_id')));
+        return Employee::query()->where('is_active', true);
     }
 
     /**
      * @param  array<int, int|string>  $employeeIds
      */
-    private function assertAssignableEmployees(array $employeeIds, int $companyId): void
+    private function assertAssignableEmployees(array $employeeIds): void
     {
         $employeeIds = array_values(array_unique(array_map('intval', $employeeIds)));
         if (! $employeeIds) {
             return;
         }
 
-        $assignable = $this->assignableEmployeeQuery($companyId)->whereIn('id', $employeeIds)->count();
+        $assignable = $this->assignableEmployeeQuery()->whereIn('id', $employeeIds)->count();
         if ($assignable !== count($employeeIds)) {
             throw new ApiException('One or more selected employees are inactive or outside your access.', 422);
         }
-    }
-
-    private function assertOrganizationAccessible(array $data, User $user): void
-    {
-        isCompanyBranchAccessible([
-            'company' => $data['company_id'],
-            'branch' => $data['branch_id'] ?? null,
-        ], $user);
     }
 
     private function assertManageable(Task $task, User $user): void
@@ -723,7 +783,7 @@ final class TaskService
         }
     }
 
-    private function resolveParent(?int $parentId, int $companyId): ?Task
+    private function resolveParent(?int $parentId): ?Task
     {
         if (! $parentId) {
             return null;
@@ -736,10 +796,6 @@ final class TaskService
 
         if ($parent->isArchived()) {
             throw new ApiException('An archived task cannot have new subtasks.', 422);
-        }
-
-        if ($parent->company_id !== $companyId) {
-            throw new ApiException('A subtask must belong to the same company as its parent.', 422);
         }
 
         return $parent;
@@ -759,7 +815,10 @@ final class TaskService
             throw new ApiException('A task cannot be its own parent.', 422);
         }
 
-        $this->resolveParent($parentId, $task->company_id);
+        $parent = $this->resolveParent($parentId);
+        if ($parent->company_id !== $task->company_id) {
+            throw new ApiException('A subtask must belong to the same company as its parent.', 422);
+        }
 
         $ancestorDepth = 0;
         $currentId = $parentId;

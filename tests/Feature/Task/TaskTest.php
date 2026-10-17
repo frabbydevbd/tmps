@@ -45,6 +45,14 @@ function taskPayload(array $overrides = []): array
 }
 
 /**
+ * The company is fixed once a task exists, so updates never send it.
+ */
+function taskUpdatePayload(array $overrides = []): array
+{
+    return array_diff_key(taskPayload($overrides), ['company_id' => true]);
+}
+
+/**
  * Restrict the acting user to the given permissions (no all.task.access).
  *
  * @param  array<int, string>  $slugs
@@ -145,14 +153,18 @@ test('task creation validates dates, priority and member overlap', function () {
     ]))->assertUnprocessable()->assertJsonValidationErrors(['due_date', 'priority', 'member_ids.0']);
 });
 
-test('cannot assign an inactive employee or one from another company', function (string $case) {
+test('cannot assign an inactive employee or one outside the user scope', function (string $case) {
+    if ($case === 'outside scope') {
+        restrictTaskUser($this->user, ['task.access', 'task.create']);
+        DB::table('user_company_scopes')->insert(['user_id' => $this->user->id, 'company_id' => $this->company->id]);
+    }
     $employee = $case === 'inactive'
         ? Employee::factory()->create(['company_id' => $this->company->id, 'is_active' => false])
         : Employee::factory()->create(['company_id' => Company::factory()->create()->id]);
 
     $this->postJson(route('task.store'), taskPayload(['assignee_id' => $employee->id]))
         ->assertUnprocessable();
-})->with(['inactive', 'other company']);
+})->with(['inactive', 'outside scope']);
 
 test('cannot create a task in a company outside the user scope', function () {
     $otherCompany = Company::factory()->create();
@@ -187,13 +199,13 @@ test('a task cannot be its own parent or form a cycle', function () {
     $child = Task::factory()->create(['company_id' => $this->company->id, 'parent_id' => $this->task->id]);
     $grandchild = Task::factory()->create(['company_id' => $this->company->id, 'parent_id' => $child->id]);
 
-    $this->putJson(route('task.update', $this->task->id), taskPayload([
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload([
         'title' => $this->task->title,
         'parent_id' => $this->task->id,
         'lock_version' => 0,
     ]))->assertUnprocessable()->assertJsonPath('message', 'A task cannot be its own parent.');
 
-    $this->putJson(route('task.update', $this->task->id), taskPayload([
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload([
         'title' => $this->task->title,
         'parent_id' => $grandchild->id,
         'lock_version' => 0,
@@ -224,7 +236,7 @@ test('can show a task with its allowed next statuses', function () {
 test('can update a task and its changes are recorded', function () {
     $assignee = Employee::factory()->create(['company_id' => $this->company->id]);
 
-    $response = $this->putJson(route('task.update', $this->task->id), taskPayload([
+    $response = $this->putJson(route('task.update', $this->task->id), taskUpdatePayload([
         'title' => 'Renamed task',
         'assignee_id' => $assignee->id,
         'lock_version' => 0,
@@ -241,9 +253,9 @@ test('can update a task and its changes are recorded', function () {
 });
 
 test('a stale lock version is rejected so concurrent edits are not lost', function () {
-    $this->putJson(route('task.update', $this->task->id), taskPayload(['title' => 'First edit', 'lock_version' => 0]))->assertOk();
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload(['title' => 'First edit', 'lock_version' => 0]))->assertOk();
 
-    $this->putJson(route('task.update', $this->task->id), taskPayload(['title' => 'Second edit', 'lock_version' => 0]))
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload(['title' => 'Second edit', 'lock_version' => 0]))
         ->assertConflict();
 
     expect($this->task->fresh()->title)->toBe('First edit');
@@ -255,7 +267,7 @@ test('the company of a task cannot be changed', function () {
     $this->putJson(route('task.update', $this->task->id), taskPayload([
         'company_id' => $otherCompany->id,
         'lock_version' => 0,
-    ]))->assertUnprocessable();
+    ]))->assertUnprocessable()->assertJsonValidationErrors('company_id');
 });
 
 test('an inactive employee already on a task does not block other edits', function () {
@@ -263,7 +275,7 @@ test('an inactive employee already on a task does not block other edits', functi
     $this->task->update(['assignee_id' => $assignee->id]);
     $assignee->update(['is_active' => false]);
 
-    $this->putJson(route('task.update', $this->task->id), taskPayload([
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload([
         'title' => 'Still editable',
         'assignee_id' => $assignee->id,
         'lock_version' => 0,
@@ -274,7 +286,7 @@ test('updating members and followers records who was added and removed', functio
     [$first, $second] = Employee::factory()->count(2)->create(['company_id' => $this->company->id]);
     $this->task->members()->attach($first->id);
 
-    $this->putJson(route('task.update', $this->task->id), taskPayload([
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload([
         'title' => $this->task->title,
         'member_ids' => [$second->id],
         'lock_version' => 0,
@@ -343,7 +355,7 @@ test('archiving hides a task from the default list and blocks edits', function (
 
     $this->getJson(route('task.index'))->assertJsonCount(0, 'data');
     $this->getJson(route('task.index', ['archived' => 'only']))->assertJsonCount(1, 'data');
-    $this->putJson(route('task.update', $this->task->id), taskPayload(['lock_version' => 1]))->assertUnprocessable();
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload(['lock_version' => 1]))->assertUnprocessable();
     transitionTask($this->task, $this->statuses['in_progress'])->assertUnprocessable();
 
     $this->assertDatabaseHas('tasks', ['id' => $this->task->id]);
@@ -386,7 +398,7 @@ test('without all task access a user only sees tasks they are involved in', func
 
     expect($ids->sort()->values()->all())->toBe(collect([$created->id, $assigned->id, $supporting->id, $following->id])->sort()->values()->all());
     $this->getJson(route('task.show', $this->task->id))->assertNotFound();
-    $this->putJson(route('task.update', $this->task->id), taskPayload(['lock_version' => 0]))->assertNotFound();
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload(['lock_version' => 0]))->assertNotFound();
 });
 
 test('department superiors see tasks of their department', function () {
@@ -414,7 +426,7 @@ test('a follower can view but not manage a task', function () {
     $this->getJson(route('task.show', $this->task->id))
         ->assertOk()
         ->assertJsonPath('data.abilities', ['manage' => false, 'transition' => false, 'following' => true]);
-    $this->putJson(route('task.update', $this->task->id), taskPayload(['lock_version' => 0]))->assertForbidden();
+    $this->putJson(route('task.update', $this->task->id), taskUpdatePayload(['lock_version' => 0]))->assertForbidden();
     transitionTask($this->task, $this->statuses['in_progress'])->assertForbidden();
 });
 
@@ -528,7 +540,7 @@ test('can filter tasks completed since a date', function () {
 });
 
 test('validation messages use readable field names', function () {
-    $this->postJson(route('task.store'), ['title' => 'Missing company', 'priority' => Task::PRIORITY_LOW])
+    $this->postJson(route('task.store'), ['title' => 'Bad estimate', 'estimate_minutes' => 'lots'])
         ->assertUnprocessable()
-        ->assertJsonPath('errors.company_id.0', 'The company field is required.');
+        ->assertJsonPath('errors.estimate_minutes.0', 'The estimate field must be an integer.');
 });

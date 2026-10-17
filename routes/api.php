@@ -91,11 +91,13 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
         Route::get('active/tags', [TaskController::class, 'getActiveTag'])->middleware('permission:task.access')->name('task-tag.active');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
+        Route::get('create-context', [TaskController::class, 'createContext'])->middleware('permission:task.access')->name('task.create-context');
         Route::get('assignable-employees', [TaskController::class, 'assignableEmployees'])->middleware('permission:task.access')->name('task.assignable-employees');
 
         Route::post('bulk', [TaskController::class, 'bulk'])->middleware('permission:task.edit')->name('task.bulk');
         Route::apiResource('task', TaskController::class)->middleware('permission:task');
         Route::prefix('task/{task}')->group(function () {
+            Route::post('subtasks', [TaskController::class, 'storeSubtask'])->middleware('permission:task.access')->name('task.subtask.store');
             Route::post('duplicate', [TaskController::class, 'duplicate'])->middleware('permission:task.create')->name('task.duplicate');
             Route::post('restore', [TaskController::class, 'restore'])->middleware('permission:task.destroy')->name('task.restore');
             Route::post('transition', [TaskController::class, 'transition'])->middleware('permission:task.edit')->name('task.transition');

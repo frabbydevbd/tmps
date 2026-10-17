@@ -4,6 +4,7 @@ namespace Database\Factories\Task;
 
 use App\Models\Organization\Company;
 use App\Models\Task\Task;
+use App\Models\Task\TaskOrgUnit;
 use App\Models\Task\TaskStatus;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -46,6 +47,15 @@ class TaskFactory extends Factory
             if (! $task->code) {
                 $task->forceFill(['code' => Task::codeFor($task->id)])->saveQuietly();
             }
+
+            // Like the migration backfill: the task belongs to its own organization columns.
+            $task->orgUnits()->create([
+                'source' => TaskOrgUnit::SOURCE_MANUAL,
+                'company_id' => $task->company_id,
+                'branch_id' => $task->branch_id,
+                'department_id' => $task->department_id,
+                'team_id' => $task->team_id,
+            ]);
         });
     }
 

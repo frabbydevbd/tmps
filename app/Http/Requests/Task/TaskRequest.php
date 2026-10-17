@@ -25,31 +25,21 @@ class TaskRequest extends FormRequest
     public function rules(): array
     {
         $employeeRule = ['integer', 'distinct', Rule::exists('employees', 'id')];
+        $onCreate = fn (array $rules) => [Rule::prohibitedIf($this->isUpdate()), ...$rules];
+        $presence = $this->isUpdate() ? 'sometimes' : 'required';
 
         return [
-            'title' => 'required|string|max:255',
+            'title' => [$presence, 'string', 'max:255'],
             'description' => 'nullable|string|max:20000',
             'acceptance_criteria' => 'nullable|string|max:10000',
-            'company_id' => 'required|integer|exists:companies,id',
-            'branch_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('branches', 'id')->where(fn ($query) => $query->where('company_id', $this->company_id)),
-            ],
-            'department_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('departments', 'id')->where(fn ($query) => $query->where('company_id', $this->company_id)),
-            ],
-            'team_id' => [
-                'nullable',
-                'integer',
-                Rule::exists('teams', 'id')->where(fn ($query) => $query
-                    ->where('company_id', $this->company_id)
-                    ->when($this->department_id, fn ($q) => $q->where('department_id', $this->department_id))),
-            ],
+            // Organization comes from the people on the task; a company is only
+            // chosen when nobody involved has one. It cannot change afterwards.
+            'company_id' => $onCreate(['nullable', 'integer', 'exists:companies,id']),
+            'branch_id' => 'prohibited',
+            'department_id' => 'prohibited',
+            'team_id' => 'prohibited',
             'parent_id' => 'nullable|integer|exists:tasks,id',
-            'priority' => ['required', 'integer', Rule::in(array_keys(Task::PRIORITIES))],
+            'priority' => ['sometimes', 'integer', Rule::in(array_keys(Task::PRIORITIES))],
             'assignee_id' => ['nullable', 'integer', Rule::exists('employees', 'id')],
             'member_ids' => 'nullable|array|max:50',
             'member_ids.*' => [...$employeeRule, Rule::notIn(array_filter([$this->assignee_id]))],
@@ -58,25 +48,20 @@ class TaskRequest extends FormRequest
             'tags' => 'nullable|array|max:20',
             'tags.*' => 'string|max:50|distinct:ignore_case',
             'start_date' => 'nullable|date_format:Y-m-d',
-            'due_date' => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
+            'due_date' => ['nullable', 'date_format:Y-m-d', ...($this->filled('start_date') ? ['after_or_equal:start_date'] : [])],
             'estimate_minutes' => 'nullable|integer|min:1|max:100000',
-            'template_id' => ['nullable', 'integer', Rule::prohibitedIf($this->isUpdate())],
-            'request_id' => ['nullable', 'string', 'max:64', Rule::prohibitedIf($this->isUpdate())],
-            'checklist' => ['nullable', 'array', 'max:50', Rule::prohibitedIf($this->isUpdate())],
+            'template_id' => $onCreate(['nullable', 'integer']),
+            'request_id' => $onCreate(['nullable', 'string', 'max:64']),
+            'checklist' => $onCreate(['nullable', 'array', 'max:50']),
             'checklist.*' => 'required|string|max:500',
-            'subtasks' => ['nullable', 'array', 'max:20', Rule::prohibitedIf($this->isUpdate())],
+            'subtasks' => $onCreate(['nullable', 'array', 'max:20']),
             'subtasks.*.title' => 'required|string|max:255',
             'subtasks.*.priority' => ['nullable', 'integer', Rule::in(array_keys(Task::PRIORITIES))],
             'subtasks.*.estimate_minutes' => 'nullable|integer|min:1|max:100000',
             'subtasks.*.due_date' => 'nullable|date_format:Y-m-d',
             'subtasks.*.assignee_id' => ['nullable', 'integer', Rule::exists('employees', 'id')],
-            'lock_version' => [Rule::requiredIf($this->isMethod('PUT') || $this->isMethod('PATCH')), 'integer', 'min:0'],
+            'lock_version' => [Rule::requiredIf($this->isUpdate()), 'integer', 'min:0'],
         ];
-    }
-
-    private function isUpdate(): bool
-    {
-        return $this->isMethod('PUT') || $this->isMethod('PATCH');
     }
 
     /**
@@ -86,9 +71,6 @@ class TaskRequest extends FormRequest
     {
         return [
             'company_id' => 'company',
-            'branch_id' => 'branch',
-            'department_id' => 'department',
-            'team_id' => 'team',
             'parent_id' => 'parent task',
             'assignee_id' => 'assignee',
             'member_ids.*' => 'supporting member',
@@ -99,6 +81,11 @@ class TaskRequest extends FormRequest
             'subtasks.*.due_date' => 'subtask due date',
             'subtasks.*.assignee_id' => 'subtask assignee',
         ];
+    }
+
+    private function isUpdate(): bool
+    {
+        return $this->isMethod('PUT') || $this->isMethod('PATCH');
     }
 
     /**

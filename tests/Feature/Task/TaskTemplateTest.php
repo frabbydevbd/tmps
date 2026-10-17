@@ -172,7 +172,6 @@ test('checklist, subtasks and template cannot be sent when updating', function (
     $task = Task::factory()->create(['company_id' => $this->company->id]);
 
     $this->putJson(route('task.update', $task->id), [
-        'company_id' => $this->company->id,
         'title' => $task->title,
         'priority' => Task::PRIORITY_LOW,
         'lock_version' => 0,

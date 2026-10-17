@@ -22,6 +22,7 @@ final class TaskRecurrenceService
         protected RecurrenceCalculator $calculator,
         protected TaskActivityService $activityService,
         protected TaskService $taskService,
+        protected TaskOrgUnitService $orgUnits,
     ) {}
 
     public function setRecurrence(Task $task, array $data): Task
@@ -301,6 +302,7 @@ final class TaskRecurrenceService
         foreach ($source->checklistItems as $index => $item) {
             $occurrence->checklistItems()->create(['title' => $item->title, 'display_order' => $index + 1]);
         }
+        $this->orgUnits->sync($occurrence, $source);
 
         return $occurrence;
     }
