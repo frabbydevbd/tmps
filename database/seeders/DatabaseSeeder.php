@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             AccessSeeder::class,
             UserSeeder::class,
             GenderSeeder::class,
+            TaskStatusSeeder::class,
         ]);
     }
 }

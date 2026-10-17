@@ -1,0 +1,276 @@
+<?php
+
+namespace App\Models\Task;
+
+use App\Models\Employee\Employee;
+use App\Models\Organization\Branch;
+use App\Models\Organization\Company;
+use App\Models\Organization\Department;
+use App\Models\Organization\Team;
+use App\Models\User;
+use App\Traits\CompanyBranchAccessScope;
+use App\Traits\TracksUserActions;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Task extends Model
+{
+    use CompanyBranchAccessScope, HasFactory, TracksUserActions;
+
+    public const PRIORITY_LOW = 1;
+
+    public const PRIORITY_MEDIUM = 2;
+
+    public const PRIORITY_HIGH = 3;
+
+    public const PRIORITY_URGENT = 4;
+
+    public const PRIORITIES = [
+        self::PRIORITY_LOW => 'Low',
+        self::PRIORITY_MEDIUM => 'Medium',
+        self::PRIORITY_HIGH => 'High',
+        self::PRIORITY_URGENT => 'Urgent',
+    ];
+
+    public const ORIGIN_MANUAL = 'manual';
+
+    /**
+     * Maximum depth of nested subtasks, counting the root task as level one.
+     */
+    public const MAX_DEPTH = 5;
+
+    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'start_date', 'due_date', 'created_at', 'updated_at'];
+
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return [
+            'priority' => 'integer',
+            'company_id' => 'integer',
+            'parent_id' => 'integer',
+            'created_by' => 'integer',
+            'assignee_id' => 'integer',
+            'department_id' => 'integer',
+            'team_id' => 'integer',
+            'estimate_minutes' => 'integer',
+            'lock_version' => 'integer',
+            'start_date' => 'date',
+            'due_date' => 'date',
+            'completed_at' => 'datetime',
+            'archived_at' => 'datetime',
+        ];
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class)->withoutGlobalScope('company');
+    }
+
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class)->withoutGlobalScopes(['company', 'branch']);
+    }
+
+    public function team(): BelongsTo
+    {
+        return $this->belongsTo(Team::class)->withoutGlobalScopes(['company', 'branch']);
+    }
+
+    public function status(): BelongsTo
+    {
+        return $this->belongsTo(TaskStatus::class, 'task_status_id');
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function children(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id');
+    }
+
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'assignee_id')->withoutGlobalScopes(['company', 'branch']);
+    }
+
+    public function members(): BelongsToMany
+    {
+        return $this->belongsToMany(Employee::class, 'task_members')
+            ->withoutGlobalScopes(['company', 'branch'])
+            ->withPivot('created_by')
+            ->withTimestamps();
+    }
+
+    public function followers(): BelongsToMany
+    {
+        return $this->belongsToMany(Employee::class, 'task_followers')
+            ->withoutGlobalScopes(['company', 'branch'])
+            ->withPivot('created_by')
+            ->withTimestamps();
+    }
+
+    public function activities(): HasMany
+    {
+        return $this->hasMany(TaskActivity::class);
+    }
+
+    public function archivedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'archived_by');
+    }
+
+    public function resolveRouteBinding($value, $field = null): ?Model
+    {
+        return $this->accessible()
+            ->where($this->qualifyColumn($field ?? $this->getRouteKeyName()), $value)
+            ->firstOrFail();
+    }
+
+    public static function codeFor(int $id): string
+    {
+        return 'TSK-'.str_pad((string) $id, 6, '0', STR_PAD_LEFT);
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
+    public function isOverdue(): bool
+    {
+        return $this->due_date !== null
+            && $this->due_date->lt(today())
+            && ! $this->status?->isClosed();
+    }
+
+    /**
+     * Tasks the user may see: everything in their company/branch scope with
+     * all.task.access, otherwise tasks they created, are assigned to, support or
+     * follow, plus tasks of departments and teams they supervise.
+     */
+    public function scopeAccessible(Builder $query, ?User $user = null): void
+    {
+        $user = $user ?? auth('api')->user();
+        if ($user->check('all.task.access')) {
+            return;
+        }
+
+        $employeeId = $user->employee_id;
+        $departmentIds = $employeeId ? getMyDepartmentIds($employeeId) : [];
+        $teamIds = $employeeId ? getMyTeamIds($employeeId) : [];
+
+        $query->where(function (Builder $q) use ($user, $employeeId, $departmentIds, $teamIds) {
+            $q->where('tasks.created_by', $user->id);
+
+            if ($employeeId) {
+                $q->orWhere('tasks.assignee_id', $employeeId)
+                    ->orWhereExists(fn ($sub) => $sub->selectRaw('1')->from('task_members')
+                        ->whereColumn('task_members.task_id', 'tasks.id')
+                        ->where('task_members.employee_id', $employeeId))
+                    ->orWhereExists(fn ($sub) => $sub->selectRaw('1')->from('task_followers')
+                        ->whereColumn('task_followers.task_id', 'tasks.id')
+                        ->where('task_followers.employee_id', $employeeId));
+            }
+
+            if ($departmentIds) {
+                $q->orWhereIn('tasks.department_id', $departmentIds);
+            }
+
+            if ($teamIds) {
+                $q->orWhereIn('tasks.team_id', $teamIds);
+            }
+        });
+    }
+
+    /**
+     * Managers may edit, assign, archive and restore: all.task.access holders,
+     * the creator, the primary assignee, and department/team superiors.
+     */
+    public function isManageableBy(User $user): bool
+    {
+        if ($user->check('all.task.access') || $this->created_by === $user->id) {
+            return true;
+        }
+
+        $employeeId = $user->employee_id;
+        if (! $employeeId) {
+            return false;
+        }
+
+        return $this->assignee_id === $employeeId
+            || ($this->department_id && in_array($this->department_id, getMyDepartmentIds($employeeId)))
+            || ($this->team_id && in_array($this->team_id, getMyTeamIds($employeeId)));
+    }
+
+    /**
+     * Supporting members may also move a task through its workflow.
+     */
+    public function isTransitionableBy(User $user): bool
+    {
+        return $this->isManageableBy($user)
+            || ($user->employee_id && $this->members()->whereKey($user->employee_id)->exists());
+    }
+
+    public function scopeDataFilter(Builder $query, array $data): void
+    {
+        $query->where(function (Builder $q) use ($data) {
+            if (! empty($data['search_data'])) {
+                $q->where(function (Builder $sq) use ($data) {
+                    $sq->where('tasks.title', 'like', '%'.$data['search_data'].'%')
+                        ->orWhere('tasks.code', 'like', '%'.$data['search_data'].'%');
+                });
+            }
+
+            foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'task_status_id', 'priority', 'assignee_id', 'parent_id'] as $column) {
+                if (! empty($data[$column])) {
+                    $q->whereIn("tasks.{$column}", (array) $data[$column]);
+                }
+            }
+
+            if (! empty($data['created_by'])) {
+                $q->where('tasks.created_by', $data['created_by']);
+            }
+
+            if (! empty($data['root_only'])) {
+                $q->whereNull('tasks.parent_id');
+            }
+
+            if (! empty($data['category'])) {
+                $q->whereHas('status', fn (Builder $sq) => $sq->whereIn('category', (array) $data['category']));
+            }
+
+            if (! empty($data['due_from'])) {
+                $q->whereDate('tasks.due_date', '>=', $data['due_from']);
+            }
+
+            if (! empty($data['due_to'])) {
+                $q->whereDate('tasks.due_date', '<=', $data['due_to']);
+            }
+
+            if (! empty($data['overdue'])) {
+                $q->whereDate('tasks.due_date', '<', today())
+                    ->whereHas('status', fn (Builder $sq) => $sq->whereNotIn('category', TaskStatus::CLOSED_CATEGORIES));
+            }
+
+            $archived = $data['archived'] ?? null;
+            if ($archived === 'only') {
+                $q->whereNotNull('tasks.archived_at');
+            } elseif ($archived !== 'with') {
+                $q->whereNull('tasks.archived_at');
+            }
+        });
+    }
+}

@@ -1,0 +1,114 @@
+<?php
+
+namespace App\Http\Controllers\v1\Task;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Task\TaskRequest;
+use App\Http\Requests\Task\TaskTransitionRequest;
+use App\Http\Resources\Employee\Employee\EmployeeResource;
+use App\Http\Resources\Task\TaskActivityResource;
+use App\Http\Resources\Task\TaskResource;
+use App\Models\Task\Task;
+use App\Services\Task\TaskService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\ResourceCollection;
+
+class TaskController extends Controller
+{
+    public function __construct(protected TaskService $service) {}
+
+    public function index(Request $request): ResourceCollection|JsonResponse
+    {
+        $data = $this->service->getAllTask($request->all());
+
+        return TaskResource::collection($data);
+    }
+
+    public function store(TaskRequest $request): JsonResponse
+    {
+        $data = $this->service->storeTask($request->validated());
+
+        return successResponse(new TaskResource($data), 'Successfully created.', 201);
+    }
+
+    public function show(Task $task): JsonResponse
+    {
+        $data = $this->service->showTask($task);
+
+        return successResponse(new TaskResource($data));
+    }
+
+    public function update(TaskRequest $request, Task $task): JsonResponse
+    {
+        $data = $this->service->updateTask($request->validated(), $task);
+
+        return successResponse(new TaskResource($data), 'Successfully updated.');
+    }
+
+    public function destroy(Request $request, Task $task): JsonResponse
+    {
+        $reason = $request->validate(['reason' => 'nullable|string|max:1000'])['reason'] ?? null;
+        $data = $this->service->archiveTask($task, $reason);
+
+        return successResponse(new TaskResource($data), 'Successfully archived.');
+    }
+
+    public function restore(Task $task): JsonResponse
+    {
+        $data = $this->service->restoreTask($task);
+
+        return successResponse(new TaskResource($data), 'Successfully restored.');
+    }
+
+    public function transition(TaskTransitionRequest $request, Task $task): JsonResponse
+    {
+        $data = $this->service->transitionTask($task, $request->validated());
+
+        return successResponse(new TaskResource($data), 'Status updated.');
+    }
+
+    public function follow(Task $task): JsonResponse
+    {
+        $data = $this->service->followTask($task);
+
+        return successResponse(new TaskResource($data), 'You are following this task.');
+    }
+
+    public function unfollow(Task $task): JsonResponse
+    {
+        $data = $this->service->unfollowTask($task);
+
+        return successResponse(new TaskResource($data), 'You stopped following this task.');
+    }
+
+    public function activities(Request $request, Task $task): ResourceCollection|JsonResponse
+    {
+        $data = $this->service->getTaskActivities($task, $request->all());
+
+        return TaskActivityResource::collection($data);
+    }
+
+    public function getActiveTask(Request $request): ResourceCollection|JsonResponse
+    {
+        $filters = $request->validate([
+            'company_id' => 'nullable|integer',
+            'exclude_id' => 'nullable|integer',
+            'search_data' => 'nullable|string|max:255',
+        ]);
+        $data = $this->service->getAllActiveTask($filters);
+
+        return TaskResource::collection($data);
+    }
+
+    public function assignableEmployees(Request $request): ResourceCollection|JsonResponse
+    {
+        $filters = $request->validate([
+            'company_id' => 'nullable|integer',
+            'search_data' => 'nullable|string|max:255',
+        ]);
+        $data = $this->service->getAssignableEmployees($filters);
+
+        return EmployeeResource::collection($data);
+    }
+}
