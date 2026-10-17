@@ -502,6 +502,9 @@ onMounted(() => {
                     </RouterLink>
                   </template>
                   <span v-if="task.company">· {{ task.company.name }}</span>
+                  <VIcon v-if="task.recurrence_id" icon="tabler-repeat" size="14" class="ms-1" color="primary">
+                    <VTooltip activator="parent">Part of a repeating series</VTooltip>
+                  </VIcon>
                   <VChip v-if="task.archived_at" size="x-small" variant="outlined" class="ms-1">
                     Archived
                   </VChip>

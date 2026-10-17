@@ -21,7 +21,7 @@ test('demo data builds tasks in every lifecycle state with history', function ()
     $this->seed(DemoDataSeeder::class);
 
     $tasks = Task::withoutGlobalScopes()->with('status')->get();
-    expect($tasks)->toHaveCount(19)
+    expect($tasks)->toHaveCount(24)
         ->and($tasks->pluck('status.category')->unique()->sort()->values()->all())
         ->toBe(['cancelled', 'done', 'in_progress', 'review', 'todo'])
         ->and($tasks->whereNotNull('archived_at'))->toHaveCount(1)
@@ -39,7 +39,19 @@ test('demo data includes checklists, tags and dependencies', function () {
         ->and($uat->tags()->pluck('name')->all())->toBe(['customer-portal', 'release'])
         ->and($uat->blockedBy()->withoutGlobalScopes()->count())->toBe(2)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
-        ->and(DB::table('task_checklist_items')->count())->toBe(18);
+        ->and(DB::table('task_checklist_items')->count())->toBe(30);
+});
+
+test('demo data includes a weekly and a completion-based recurring series', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $weekly = Task::withoutGlobalScopes()->where('title', 'Publish weekly engineering status report')->orderBy('occurrence_date')->get();
+    $rotation = Task::withoutGlobalScopes()->where('title', 'Rotate the on-call schedule')->sole();
+
+    expect($weekly)->toHaveCount(4)
+        ->and($weekly->pluck('recurrence_id')->unique())->toHaveCount(1)
+        ->and($weekly->take(3)->every(fn (Task $task) => $task->completed_at !== null))->toBeTrue()
+        ->and($rotation->recurrence->generate_when)->toBe('completion');
 });
 
 test('demo data includes templates, a task from a template and a duplicate', function () {
@@ -77,8 +89,8 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(DemoDataSeeder::class);
     $this->seed(TaskDemoSeeder::class);
 
-    expect(Task::withoutGlobalScopes()->count())->toBe(19)
-        ->and(DB::table('task_checklist_items')->count())->toBe(18)
+    expect(Task::withoutGlobalScopes()->count())->toBe(24)
+        ->and(DB::table('task_checklist_items')->count())->toBe(30)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
 });

@@ -103,6 +103,7 @@ test('subtasks cannot repeat and rules are validated', function () {
     repeat($child)->assertUnprocessable();
     repeat($this->task, ['weekdays' => [], 'timezone' => 'Mars/Base'])->assertUnprocessable()->assertJsonValidationErrors(['weekdays', 'timezone']);
     repeat($this->task, ['end_type' => 'until', 'end_date' => '2026-10-01'])->assertUnprocessable();
+    repeat($this->task, ['end_type' => 'until'])->assertJsonPath('errors.end_date.0', 'Pick the date the series ends on.');
 });
 
 test('scheduled occurrences are created from the blueprint when their date arrives', function () {

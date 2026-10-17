@@ -4,6 +4,7 @@ import { priorityColor, useTaskStore } from "@/store/features/task/Task.js";
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
 import TaskDependenciesCard from "@/views/pages/task/task/TaskDependenciesCard.vue";
 import TaskDuplicateDialog from "@/views/pages/task/task/TaskDuplicateDialog.vue";
+import TaskRepeatCard from "@/views/pages/task/task/TaskRepeatCard.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
 import {
   avatarColor,
@@ -78,6 +79,10 @@ const EVENTS = {
   tags_changed: { label: "changed the tags", icon: "tabler-tags", color: "info" },
   dependency_added: { label: "added a blocker", icon: "tabler-lock", color: "warning" },
   dependency_removed: { label: "removed a blocker", icon: "tabler-lock-open", color: "success" },
+  duplicated: { label: "duplicated the task", icon: "tabler-copy", color: "info" },
+  recurrence_set: { label: "made the task repeat", icon: "tabler-repeat", color: "primary" },
+  recurrence_updated: { label: "changed the repeat settings", icon: "tabler-repeat", color: "info" },
+  recurrence_stopped: { label: "stopped the repeat", icon: "tabler-repeat-off", color: "secondary" },
 };
 const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -100,8 +105,10 @@ const FIELD_LABELS = {
   checklist_item: "Item",
   tags: "Tags",
   depends_on: "Task",
+  rule: "Repeat",
+  copy: "Copy",
 };
-const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on"];
+const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy"];
 const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
 const describeValue = (field, value) => {
@@ -243,6 +250,7 @@ watch(() => props.taskId, load);
                   Created by {{ task.createdBy?.name ?? "system" }} {{ timeAgo(task.created_at) }}
                   · updated {{ timeAgo(task.updated_at) }}
                   <template v-if="task.origin_type === 'template'"> · from a template</template>
+                  <template v-if="task.occurrence_date"> · occurrence of {{ formatDate(task.occurrence_date) }}</template>
                   <template v-if="task.origin_type === 'duplicate'">
                     · copy of
                     <RouterLink :to="{ name: 'task-task-id', params: { id: task.origin_id } }">
@@ -579,6 +587,7 @@ watch(() => props.taskId, load);
           </VCard>
 
           <TaskDependenciesCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
+          <TaskRepeatCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
 
           <VCard>
             <VCardItem>

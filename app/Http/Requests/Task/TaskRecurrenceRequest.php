@@ -43,6 +43,18 @@ class TaskRecurrenceRequest extends FormRequest
     /**
      * @return array<string, string>
      */
+    public function messages(): array
+    {
+        return [
+            'weekdays.required_if' => 'Pick at least one weekday.',
+            'end_date.required_if' => 'Pick the date the series ends on.',
+            'max_occurrences.required_if' => 'Enter how many times the task should repeat.',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
     public function attributes(): array
     {
         return [

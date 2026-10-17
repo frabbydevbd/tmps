@@ -260,6 +260,47 @@ export const useTaskStore = defineStore("TaskStore", {
       await this.refreshTask();
     },
 
+    // Recurrence -------------------------------------------------------------
+    async previewRecurrence(task, rule) {
+      const response = await $api(`/task/task/${task.id}/recurrence/preview`, {
+        method: "POST",
+        body: rule,
+      });
+
+      return response.data;
+    },
+
+    async saveRecurrence(task, rule) {
+      const response = await request(`/task/task/${task.id}/recurrence`, {
+        method: "PUT",
+        body: rule,
+      });
+      succesAlert(response.message);
+      this.task = response.data;
+      this.fetchActivities(task.id);
+    },
+
+    async stopRecurrence(task) {
+      const result = await Swal.fire({
+        title: "Stop repeating?",
+        text: "No new occurrences will be created. Existing ones are kept.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Stop</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+      });
+      if (!result.isConfirmed) return;
+
+      const response = await request(`/task/task/${task.id}/recurrence`, {
+        method: "DELETE",
+      });
+      succesAlert(response.message);
+      this.task = response.data;
+      this.fetchActivities(task.id);
+    },
+
     // Dependencies -----------------------------------------------------------
     async addBlocker(task, dependsOnId) {
       const response = await request(`/task/task/${task.id}/dependencies`, {
