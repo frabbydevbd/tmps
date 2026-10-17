@@ -74,6 +74,7 @@ class TaskDemoSeeder extends Seeder
         DB::transaction(fn () => $this->addChecklistsTagsAndDependencies($admin));
         DB::transaction(fn () => $this->addTemplatesAndCopies($admin));
         DB::transaction(fn () => $this->addRecurringSeries($admin));
+        DB::transaction(fn () => $this->addCrossTeamWork());
 
         Carbon::setTestNow();
         CarbonImmutable::setTestNow();
@@ -584,6 +585,43 @@ class TaskDemoSeeder extends Seeder
         $recurrences->setRecurrence($rotation, [
             'frequency' => 'monthly', 'interval' => 1, 'month_day' => (int) $this->today->subDays(10)->day, 'timezone' => 'Asia/Dhaka',
             'end_type' => 'count', 'max_occurrences' => 12, 'generate_when' => 'completion',
+        ]);
+    }
+
+    /**
+     * Quick-create walk-through data: a task whose people come from two
+     * departments (so it has two organization units) and a subtask the
+     * assignee added under their own task.
+     */
+    private function addCrossTeamWork(): void
+    {
+        $company = Company::where('name', self::COMPANY_NAME)->firstOrFail();
+        if (Task::withoutGlobalScopes()->where('company_id', $company->id)->where('title', 'Announce the customer portal launch')->exists()) {
+            $this->command?->info('Cross-team demo data already exists.');
+
+            return;
+        }
+
+        $manager = User::where('email', 'demo.manager@tmps.test')->firstOrFail();
+        $member = User::where('email', 'demo.member@tmps.test')->firstOrFail();
+        $person = fn (string $key) => Employee::where('code', 'DEMO-'.strtoupper($key))->firstOrFail();
+
+        $this->actAs($manager, 2);
+        $this->tasks->storeTask([
+            'title' => 'Announce the customer portal launch',
+            'description' => 'Release notes, status page post and an email to key customers.',
+            'priority' => Task::PRIORITY_HIGH,
+            'assignee_id' => $person('nusrat')->id,
+            'member_ids' => [$person('tanvir')->id],
+            'due_date' => $this->day(6),
+        ]);
+
+        $this->actAs($member, 1);
+        $parent = Task::withoutGlobalScopes()->where('company_id', $company->id)->where('title', 'Fix flaky checkout test on CI')->firstOrFail();
+        $this->tasks->createSubtask($parent, [
+            'title' => 'Quarantine the flaky test until it is fixed',
+            'assignee_id' => $person('farhana')->id,
+            'due_date' => $this->day(1),
         ]);
     }
 

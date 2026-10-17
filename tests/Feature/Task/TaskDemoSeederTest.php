@@ -21,11 +21,11 @@ test('demo data builds tasks in every lifecycle state with history', function ()
     $this->seed(DemoDataSeeder::class);
 
     $tasks = Task::withoutGlobalScopes()->with('status')->get();
-    expect($tasks)->toHaveCount(24)
+    expect($tasks)->toHaveCount(26)
         ->and($tasks->pluck('status.category')->unique()->sort()->values()->all())
         ->toBe(['cancelled', 'done', 'in_progress', 'review', 'todo'])
         ->and($tasks->whereNotNull('archived_at'))->toHaveCount(1)
-        ->and($tasks->whereNotNull('parent_id'))->toHaveCount(7);
+        ->and($tasks->whereNotNull('parent_id'))->toHaveCount(8);
 
     $flaky = $tasks->firstWhere('title', 'Fix flaky login test on CI');
     expect($flaky->activities()->pluck('event')->all())->toContain('completed', 'reopened');
@@ -89,7 +89,7 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(DemoDataSeeder::class);
     $this->seed(TaskDemoSeeder::class);
 
-    expect(Task::withoutGlobalScopes()->count())->toBe(24)
+    expect(Task::withoutGlobalScopes()->count())->toBe(26)
         ->and(DB::table('task_checklist_items')->count())->toBe(30)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
@@ -99,4 +99,13 @@ test('demo data refuses to run in production', function () {
     app()->detectEnvironment(fn () => 'production');
 
     expect(fn () => (new DemoDataSeeder)->run())->toThrow(RuntimeException::class);
+});
+
+test('demo data includes a task spanning two departments', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $task = Task::withoutGlobalScopes()->where('title', 'Announce the customer portal launch')->sole();
+
+    expect($task->orgUnits()->with('department')->get()->pluck('department.name')->sort()->values()->all())
+        ->toBe(['Engineering', 'Operations']);
 });

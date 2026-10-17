@@ -42,9 +42,6 @@ const emptyForm = {
   description: null,
   acceptance_criteria: null,
   company_id: null,
-  branch_id: null,
-  department_id: null,
-  team_id: null,
   parent_id: null,
   priority: 2,
   assignee_id: null,
@@ -69,10 +66,6 @@ const toForm = (task) => ({
   title: task.title,
   description: task.description ?? null,
   acceptance_criteria: task.acceptance_criteria ?? null,
-  company_id: task.company_id,
-  branch_id: task.branch_id,
-  department_id: task.department_id,
-  team_id: task.team_id,
   parent_id: task.parent_id,
   priority: task.priority?.value ?? 2,
   assignee_id: task.assignee_id,
@@ -122,6 +115,9 @@ export const useTaskStore = defineStore("TaskStore", {
     parentOptions: [],
     tagOptions: [],
     templateOptions: [],
+    createContext: null,
+    isQuickCreateOpen: false,
+    quickCreateParent: null,
     draftTemplateName: null,
     selectedIds: [],
     isDialogVisible: false,
@@ -258,6 +254,61 @@ export const useTaskStore = defineStore("TaskStore", {
         body: { item_ids: itemIds },
       });
       await this.refreshTask();
+    },
+
+    // Quick create & inline edits --------------------------------------------
+    async fetchCreateContext() {
+      if (this.createContext) return this.createContext;
+      const { data } = await api.show("/task/create-context");
+      this.createContext = data.data;
+
+      return this.createContext;
+    },
+
+    openQuickCreate(parent = null) {
+      this.quickCreateParent = parent;
+      this.isQuickCreateOpen = true;
+    },
+
+    /**
+     * Create from the quick form; subtasks go through the parent so that
+     * whoever manages the parent may add them.
+     */
+    async quickCreate(payload, parent = null) {
+      const response = await $api(parent ? `/task/task/${parent.id}/subtasks` : "/task/task", {
+        method: "POST",
+        body: { ...payload, request_id: newRequestId() },
+      });
+      if (this.tasks?.data) this.get();
+      if (parent && this.task?.id === parent.id) this.refreshTask();
+
+      return response.data;
+    },
+
+    /**
+     * Save one or a few fields of the open task. A conflict reloads the task
+     * so the user sees the latest version instead of overwriting it.
+     */
+    async patchTask(task, changes) {
+      try {
+        const response = await $api(`/task/task/${task.id}`, {
+          method: "PATCH",
+          body: { ...changes, lock_version: task.lock_version },
+        });
+        this.task = response.data;
+        this.fetchActivities(task.id);
+
+        return response.data;
+      } catch (error) {
+        if (error.status === 409) {
+          errorAlert("Someone else changed this task. The latest version is shown now.", "Task updated elsewhere");
+          await this.refreshTask();
+        } else {
+          const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
+          errorAlert(firstError ?? error.data?.message ?? "Could not save the change.");
+        }
+        throw error;
+      }
     },
 
     // Recurrence -------------------------------------------------------------

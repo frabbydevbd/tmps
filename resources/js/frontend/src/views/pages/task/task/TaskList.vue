@@ -9,6 +9,7 @@ import {
 import { useTaskStatusStore } from "@/store/features/task/TaskStatus.js";
 import TaskBulkBar from "@/views/pages/task/task/TaskBulkBar.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
+import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
 import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
 import TaskSummaryCards from "@/views/pages/task/task/TaskSummaryCards.vue";
 import {
@@ -228,7 +229,7 @@ onMounted(() => {
       </div>
       <VSpacer />
       <VBtnGroup v-if="taskPermission?.create" color="primary" variant="elevated" density="comfortable" divided>
-        <VBtn prepend-icon="tabler-plus" @click="taskStore.create({ company_id: search.company_id })">
+        <VBtn prepend-icon="tabler-plus" @click="taskStore.openQuickCreate()">
           New task
         </VBtn>
         <VMenu location="bottom end">
@@ -237,9 +238,10 @@ onMounted(() => {
           </template>
           <VList density="compact">
             <VListItem
-              prepend-icon="tabler-file-plus"
-              title="Blank task"
-              @click="taskStore.create({ company_id: search.company_id })"
+              prepend-icon="tabler-bolt"
+              title="Quick create"
+              subtitle="Title, assignee, priority, due date"
+              @click="taskStore.openQuickCreate()"
             />
             <VListItem
               prepend-icon="tabler-template"
@@ -392,7 +394,7 @@ onMounted(() => {
         <VBtn
           v-else-if="taskPermission?.create && !search.involvement"
           prepend-icon="tabler-plus"
-          @click="taskStore.create()"
+          @click="taskStore.openQuickCreate()"
         >
           New task
         </VBtn>
@@ -593,13 +595,6 @@ onMounted(() => {
                   <VTooltip activator="parent">Open</VTooltip>
                 </IconBtn>
                 <IconBtn
-                  v-if="taskPermission?.edit && !task.archived_at"
-                  @click="taskStore.edit(task.id)"
-                >
-                  <VIcon icon="tabler-edit" />
-                  <VTooltip activator="parent">Edit</VTooltip>
-                </IconBtn>
-                <IconBtn
                   v-if="taskPermission?.delete && !task.archived_at"
                   color="error"
                   @click="taskStore.archive(task)"
@@ -631,6 +626,7 @@ onMounted(() => {
       />
     </VCard>
     <TaskForm />
+    <TaskQuickCreate />
     <TemplatePickerDialog v-model="isTemplatePickerOpen" :company-id="search.company_id" />
   </div>
 </template>
