@@ -127,7 +127,7 @@ final class TaskService
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
         ])->loadCount($this->subtaskCounts());
 
-        $task->setRelation('allowedStatuses', $this->allowedStatuses($task));
+        $task->allowedStatusOptions = $this->allowedStatuses($task);
 
         $user = auth('api')->user();
         $task->abilities = [

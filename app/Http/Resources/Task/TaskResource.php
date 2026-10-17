@@ -50,7 +50,10 @@ class TaskResource extends JsonResource
             'members' => EmployeeResource::collection($this->whenLoaded('members')),
             'followers' => EmployeeResource::collection($this->whenLoaded('followers')),
             'subtasks' => self::collection($this->whenLoaded('children')),
-            'allowed_statuses' => TaskStatusResource::collection($this->whenLoaded('allowedStatuses')),
+            'allowed_statuses' => $this->when(
+                $this->resource->allowedStatusOptions !== null,
+                fn () => TaskStatusResource::collection($this->resource->allowedStatusOptions),
+            ),
             'subtasks_count' => $this->when(isset($this->subtasks_count), $this->subtasks_count),
             'open_subtasks_count' => $this->when(isset($this->open_subtasks_count), $this->open_subtasks_count),
             'start_date' => $this->start_date?->toDateString(),

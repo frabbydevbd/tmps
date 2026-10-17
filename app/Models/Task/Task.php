@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class Task extends Model
 {
@@ -54,6 +55,13 @@ class Task extends Model
      * @var array{manage: bool, transition: bool, following: bool}|null
      */
     public ?array $abilities = null;
+
+    /**
+     * Statuses the task may move to next, computed for responses only.
+     *
+     * @var Collection<int, TaskStatus>|null
+     */
+    public ?Collection $allowedStatusOptions = null;
 
     protected function casts(): array
     {
