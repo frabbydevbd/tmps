@@ -47,30 +47,33 @@ const CATEGORY_STYLE = {
 
 <template>
   <div>
-    <div class="d-flex flex-wrap align-center gap-4 mb-4">
-      <div>
-        <h4 class="text-h4">Task statuses</h4>
-        <div class="text-body-1 text-medium-emphasis">
-          Define the workflow every task moves through.
-        </div>
-      </div>
-      <VSpacer />
-      <VBtn
-        v-if="taskStatusPermission?.create"
-        prepend-icon="tabler-plus"
-        @click="taskStatusStore.isDialogVisible = true"
-      >
-        New status
-      </VBtn>
-    </div>
-
-    <VAlert type="info" variant="tonal" icon="tabler-route" class="mb-4">
-      New tasks start in the <b>default</b> status. Moving into a <b>Done</b>
-      status sets the completion time; <b>Cancelled</b> and reopening ask for a
-      reason. Leave "Allowed next" empty to allow moves to any active status.
-    </VAlert>
-
     <VCard>
+      <VCardText class="d-flex flex-wrap align-center gap-4">
+        <div>
+          <h5 class="text-h5">Task statuses</h5>
+          <div class="text-body-2 text-medium-emphasis">
+            Define the workflow every task moves through.
+          </div>
+        </div>
+        <VSpacer />
+        <VBtn
+          v-if="taskStatusPermission?.create"
+          prepend-icon="tabler-plus"
+          @click="taskStatusStore.isDialogVisible = true"
+        >
+          New status
+        </VBtn>
+      </VCardText>
+      <VDivider />
+
+      <VCardText class="pb-0">
+        <VAlert type="info" variant="tonal" icon="tabler-route">
+          New tasks start in the <b>default</b> status. Moving into a <b>Done</b>
+          status sets the completion time; <b>Cancelled</b> and reopening ask for a
+          reason. Leave "Allowed next" empty to allow moves to any active status.
+        </VAlert>
+      </VCardText>
+
       <VCardText class="d-flex flex-wrap gap-3">
         <div style="inline-size: 16rem">
           <AppTextField

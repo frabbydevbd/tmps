@@ -112,7 +112,6 @@ const request = async (url, options = {}) => {
 export const useTaskStore = defineStore("TaskStore", {
   state: () => ({
     tasks: {},
-    summary: null,
     task: null,
     activities: { data: [], meta: null },
     assignableEmployees: [],
@@ -166,7 +165,6 @@ export const useTaskStore = defineStore("TaskStore", {
       this.isLoading = true;
       // Show the task tree only when nothing narrows the list; filters show a flat result.
       this.search.tree_roots = this.isTreeView ? 1 : null;
-      this.fetchSummary();
       api
         .all("/task/task", this.tasks, isMethod)
         .then(({ data }) => {
@@ -177,14 +175,6 @@ export const useTaskStore = defineStore("TaskStore", {
         .finally(() => {
           this.isLoading = false;
         });
-    },
-
-    async fetchSummary() {
-      const { data } = await api.get("/task/summary", {
-        company_id: this.search.company_id,
-        involvement: this.search.involvement,
-      });
-      this.summary = data.data;
     },
 
     resetFilters() {
@@ -375,7 +365,6 @@ export const useTaskStore = defineStore("TaskStore", {
           body: { ...changes, lock_version: task.lock_version },
         });
         this.replaceRow(response.data);
-        this.fetchSummary();
       } catch (error) {
         const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
         errorAlert(error.status === 409 ? "Someone else changed this task. The list was refreshed." : firstError ?? error.data?.message ?? "Could not save the change.");
@@ -591,7 +580,6 @@ export const useTaskStore = defineStore("TaskStore", {
         this.fetchActivities(task.id);
       }
       this.replaceRow(response.data);
-      this.fetchSummary();
     },
 
     async archive(task) {

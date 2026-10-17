@@ -13,7 +13,6 @@ import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
 import TaskRow from "@/views/pages/task/task/TaskRow.vue";
 import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
-import TaskSummaryCards from "@/views/pages/task/task/TaskSummaryCards.vue";
 import {
   avatarColor,
   dueHint,
@@ -97,36 +96,6 @@ const sort = ref(
   search.sort_by ? `${search.sort_by}:${search.sort_direction}` : null,
 );
 
-const localDate = (offsetDays = 0) => {
-  const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
-
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
-
-const OPEN_CATEGORIES = ["todo", "in_progress", "review"];
-const QUICK_FILTER_KEYS = ["category", "overdue", "due_from", "due_to", "completed_from"];
-const quickFilters = () => ({
-  open: { category: OPEN_CATEGORIES },
-  in_progress: { category: ["in_progress", "review"] },
-  overdue: { overdue: 1 },
-  due_this_week: {
-    category: OPEN_CATEGORIES,
-    due_from: localDate(),
-    due_to: localDate(6),
-  },
-  completed_this_week: { category: ["done"], completed_from: localDate(-7) },
-});
-const activeQuickFilter = ref(null);
-
-const selectQuickFilter = (key) => {
-  QUICK_FILTER_KEYS.forEach((field) => {
-    search[field] = null;
-  });
-  activeQuickFilter.value = key;
-  if (key) Object.assign(search, quickFilters()[key]);
-};
-
 const hasFilters = computed(
   () =>
     !!(
@@ -140,8 +109,7 @@ const hasFilters = computed(
       search.company_id ||
       search.task_status_id ||
       search.priority ||
-      search.archived ||
-      activeQuickFilter.value
+      search.archived
     ),
 );
 
@@ -160,7 +128,6 @@ const emptyState = computed(() => {
 });
 
 const clearFilters = () => {
-  selectQuickFilter(null);
   Object.assign(search, {
     search_data: "",
     tag: null,
@@ -261,46 +228,41 @@ onMounted(() => {
 
 <template>
   <div>
-    <div class="d-flex flex-wrap align-center gap-4 mb-4">
-      <div>
-        <h4 class="text-h4">Tasks</h4>
-        <div class="text-body-1 text-medium-emphasis">
-          Plan, assign and track work across your teams.
-        </div>
-      </div>
-      <VSpacer />
-      <VBtnGroup v-if="taskPermission?.create" color="primary" variant="elevated" density="comfortable" divided>
-        <VBtn prepend-icon="tabler-plus" @click="taskStore.openQuickCreate()">
-          New task
-        </VBtn>
-        <VMenu location="bottom end">
-          <template #activator="{ props: menuProps }">
-            <VBtn v-bind="menuProps" icon="tabler-chevron-down" aria-label="More ways to create" />
-          </template>
-          <VList density="compact">
-            <VListItem
-              prepend-icon="tabler-bolt"
-              title="Quick create"
-              subtitle="Title, assignee, priority, due date"
-              @click="taskStore.openQuickCreate()"
-            />
-            <VListItem
-              prepend-icon="tabler-template"
-              title="From template…"
-              @click="isTemplatePickerOpen = true"
-            />
-          </VList>
-        </VMenu>
-      </VBtnGroup>
-    </div>
-
-    <TaskSummaryCards
-      :summary="taskStore.summary"
-      :active="activeQuickFilter"
-      @select="selectQuickFilter"
-    />
-
     <VCard>
+      <VCardText class="d-flex flex-wrap align-center gap-4">
+        <div>
+          <h5 class="text-h5">Tasks</h5>
+          <div class="text-body-2 text-medium-emphasis">
+            Plan, assign and track work across your teams.
+          </div>
+        </div>
+        <VSpacer />
+        <VBtnGroup v-if="taskPermission?.create" color="primary" variant="elevated" density="comfortable" divided>
+          <VBtn prepend-icon="tabler-plus" @click="taskStore.openQuickCreate()">
+            New task
+          </VBtn>
+          <VMenu location="bottom end">
+            <template #activator="{ props: menuProps }">
+              <VBtn v-bind="menuProps" icon="tabler-chevron-down" aria-label="More ways to create" />
+            </template>
+            <VList density="compact">
+              <VListItem
+                prepend-icon="tabler-bolt"
+                title="Quick create"
+                subtitle="Title, assignee, priority, due date"
+                @click="taskStore.openQuickCreate()"
+              />
+              <VListItem
+                prepend-icon="tabler-template"
+                title="From template…"
+                @click="isTemplatePickerOpen = true"
+              />
+            </VList>
+          </VMenu>
+        </VBtnGroup>
+      </VCardText>
+      <VDivider />
+
       <VTabs v-model="involvementTab" class="px-4">
         <VTab v-for="tab in involvementTabs" :key="tab.title" :value="tab.value">
           <VIcon :icon="tab.icon" size="18" start />
@@ -526,20 +488,6 @@ onMounted(() => {
                   <VIcon icon="tabler-subtask" size="14" />
                   {{ task.subtasks_count }}
                 </span>
-                <span v-if="task.org_units?.length" class="text-medium-emphasis">
-                  <VIcon icon="tabler-building" size="14" />
-                  {{ [task.org_units[0].department?.name, task.org_units[0].team?.name].filter(Boolean).join(" · ") || task.org_units[0].company?.name }}
-                  <template v-if="task.org_units.length > 1"> +{{ task.org_units.length - 1 }}</template>
-                </span>
-                <VChip
-                  v-for="tag in task.tags?.slice(0, 2)"
-                  :key="tag.id"
-                  size="x-small"
-                  :color="tag.color"
-                  variant="tonal"
-                >
-                  {{ tag.name }}
-                </VChip>
               </div>
             </VListItem>
           </template>
@@ -550,8 +498,10 @@ onMounted(() => {
         <VTable v-if="!smAndDown" class="task-table text-no-wrap">
           <thead>
             <tr>
-              <th v-if="taskPermission?.edit" style="inline-size: 3rem">
+              <th v-if="taskPermission?.edit || taskStore.isTreeView" style="inline-size: 4.5rem" class="ps-2">
                 <VCheckboxBtn
+                  v-if="taskPermission?.edit"
+                  density="compact"
                   :model-value="allOnPageSelected"
                   :indeterminate="!allOnPageSelected && taskStore.selectedIds.length > 0"
                   aria-label="Select all tasks on this page"
@@ -563,7 +513,7 @@ onMounted(() => {
               <th>Priority</th>
               <th>Assignee</th>
               <th>Due</th>
-              <th>Progress</th>
+              <th class="col-progress">Progress</th>
               <th class="text-end">Actions</th>
             </tr>
           </thead>
@@ -595,17 +545,16 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.task-title-cell {
-  max-inline-size: 28rem;
-  white-space: normal;
+.task-table :deep(th),
+.task-table :deep(td) {
+  padding-inline: 10px !important;
 }
 
-.task-link {
-  text-decoration: none;
-}
-
-.task-link:hover {
-  color: rgb(var(--v-theme-primary)) !important;
+/* Laptop widths drop the progress column so the actions stay on screen. */
+@media (max-width: 1399px) {
+  .col-progress {
+    display: none;
+  }
 }
 
 .task-table tbody tr:hover {
@@ -637,10 +586,6 @@ onMounted(() => {
 
 .quick-add:focus-within {
   background: rgba(var(--v-theme-primary), 0.04);
-}
-
-.row-selected {
-  background: rgba(var(--v-theme-primary), 0.05);
 }
 
 .is-refreshing {

@@ -35,20 +35,21 @@ onMounted(() => {
 
 <template>
   <div>
-    <div class="d-flex flex-wrap align-center gap-4 mb-4">
-      <div>
-        <h4 class="text-h4">Task templates</h4>
-        <div class="text-body-1 text-medium-emphasis">
-          Reusable blueprints for recurring kinds of work, with checklists and subtasks.
-        </div>
-      </div>
-      <VSpacer />
-      <VBtn v-if="templatePermission?.create" prepend-icon="tabler-plus" @click="templateStore.create()">
-        New template
-      </VBtn>
-    </div>
-
     <VCard>
+      <VCardText class="d-flex flex-wrap align-center gap-4">
+        <div>
+          <h5 class="text-h5">Task templates</h5>
+          <div class="text-body-2 text-medium-emphasis">
+            Reusable blueprints for recurring kinds of work, with checklists and subtasks.
+          </div>
+        </div>
+        <VSpacer />
+        <VBtn v-if="templatePermission?.create" prepend-icon="tabler-plus" @click="templateStore.create()">
+          New template
+        </VBtn>
+      </VCardText>
+      <VDivider />
+
       <VCardText class="d-flex flex-wrap gap-3">
         <div style="inline-size: 16rem">
           <AppTextField v-model="search.search_data" clearable prepend-inner-icon="tabler-search" placeholder="Search templates" />
