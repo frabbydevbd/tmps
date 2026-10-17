@@ -44,7 +44,14 @@ const departments = computed(() => inCompany(commonStore.getActiveDepartments));
 const teams = computed(() =>
   inCompany(commonStore.getActiveTeams).filter((team) => !search.department_id || team.department_id == search.department_id),
 );
-const showOrgFilters = ref(!!(search.branch_id || search.department_id || search.team_id));
+const isFilterMenuOpen = ref(false);
+// Filters tucked into the "Filters" menu, counted on its button.
+const moreFilterCount = computed(() =>
+  [
+    search.company_id, search.branch_id, search.department_id, search.team_id, search.unassigned, search.blocked, search.archived,
+    ...(smAndDown.value ? [search.task_status_id, search.priority, search.tag] : []),
+  ].filter((value) => value !== null && value !== undefined && value !== "").length,
+);
 
 const quickAdd = reactive({ title: "", assignee_id: null, busy: false });
 const submitQuickAdd = async () => {
@@ -302,142 +309,140 @@ onMounted(() => {
       </VTabs>
       <VDivider />
 
-      <VCardText>
-        <VRow dense>
-          <VCol cols="12" md="4">
-            <AppTextField
-              v-model="search.search_data"
-              clearable
-              prepend-inner-icon="tabler-search"
-              placeholder="Search by title or code"
-            />
-          </VCol>
-          <VCol cols="6" md="2">
-            <AppSelect
-              v-model="search.task_status_id"
-              placeholder="Any status"
-              clearable
-              :items="statuses"
-              item-title="name"
-              item-value="id"
-            >
-              <template #item="{ props: itemProps, item }">
-                <VListItem v-bind="itemProps">
-                  <template #prepend>
-                    <VAvatar :color="item.raw.color" size="10" class="me-2" />
-                  </template>
-                </VListItem>
-              </template>
-            </AppSelect>
-          </VCol>
-          <VCol cols="6" md="2">
-            <AppSelect
-              v-model="search.priority"
-              placeholder="Any priority"
-              clearable
-              :items="TASK_PRIORITIES"
-            />
-          </VCol>
-          <VCol cols="6" md="2">
-            <AppAutocomplete
-              v-model="search.company_id"
-              placeholder="Any company"
-              clearable
-              :items="companies"
-              item-title="name"
-              item-value="id"
-            />
-          </VCol>
-          <VCol cols="6" md="2">
-            <AppAutocomplete
-              v-model="search.tag"
-              placeholder="Tag"
-              clearable
-              :items="taskStore.tagOptions"
-              item-title="name"
-              item-value="name"
-            />
-          </VCol>
-        </VRow>
-        <div class="d-flex flex-wrap align-center gap-2 mt-3">
-          <VChipGroup v-model="archivedFilter" mandatory column selected-class="text-primary">
-            <VChip value="active" size="small" filter variant="outlined">
-              Active
-            </VChip>
-            <VChip value="with" size="small" filter variant="outlined">
-              Include archived
-            </VChip>
-            <VChip value="only" size="small" filter variant="outlined">
-              Archived only
-            </VChip>
-          </VChipGroup>
-          <VChip
-            :color="search.unassigned ? 'primary' : undefined"
-            :variant="search.unassigned ? 'tonal' : 'outlined'"
-            size="small"
-            prepend-icon="tabler-user-question"
-            @click="search.unassigned = search.unassigned ? null : 1"
+      <VCardText class="filter-bar">
+        <div class="d-flex align-center gap-2" :class="smAndDown ? 'flex-nowrap' : 'flex-wrap'">
+          <AppTextField
+            v-model="search.search_data"
+            class="filter-search"
+            density="compact"
+            clearable
+            prepend-inner-icon="tabler-search"
+            :placeholder="smAndDown ? 'Search' : 'Search tasks'"
+          />
+          <template v-if="!smAndDown">
+          <AppSelect
+            v-model="search.task_status_id"
+            class="filter-field"
+            density="compact"
+            placeholder="Status"
+            clearable
+            :items="statuses"
+            item-title="name"
+            item-value="id"
           >
-            Unassigned
-          </VChip>
-          <VChip
-            :color="search.blocked ? 'warning' : undefined"
-            :variant="search.blocked ? 'tonal' : 'outlined'"
-            size="small"
-            prepend-icon="tabler-lock"
-            @click="search.blocked = search.blocked ? null : 1"
-          >
-            Blocked only
-          </VChip>
-          <VBtn
-            variant="text"
-            size="small"
-            :prepend-icon="showOrgFilters ? 'tabler-chevron-up' : 'tabler-sitemap'"
-            @click="showOrgFilters = !showOrgFilters"
-          >
-            Branch, department, team
-          </VBtn>
-          <VSpacer />
-          <div style="inline-size: 12.5rem">
-            <AppSelect
-              v-model="sort"
-              :items="sortOptions"
-              density="compact"
-              prepend-inner-icon="tabler-arrows-sort"
-            />
-          </div>
-          <div class="d-flex align-center gap-2 text-body-2 text-medium-emphasis">
-            Rows
-            <AppSelect
-              v-model="search.paginate"
-              :items="[10, 25, 50, 100]"
-              density="compact"
-              style="inline-size: 5.5rem"
-            />
-          </div>
-          <VBtn
-            v-if="hasFilters"
-            variant="text"
-            size="small"
-            prepend-icon="tabler-filter-off"
-            @click="clearFilters"
-          >
-            Clear filters
-          </VBtn>
+            <template #item="{ props: itemProps, item }">
+              <VListItem v-bind="itemProps">
+                <template #prepend>
+                  <VAvatar :color="item.raw.color" size="10" class="me-2" />
+                </template>
+              </VListItem>
+            </template>
+          </AppSelect>
+          <AppSelect
+            v-model="search.priority"
+            class="filter-field"
+            density="compact"
+            placeholder="Priority"
+            clearable
+            :items="TASK_PRIORITIES"
+          />
+          <AppAutocomplete
+            v-model="search.tag"
+            class="filter-field"
+            density="compact"
+            placeholder="Tag"
+            clearable
+            :items="taskStore.tagOptions"
+            item-title="name"
+            item-value="name"
+          />
+          </template>
+
+          <VMenu v-model="isFilterMenuOpen" :close-on-content-click="false" location="bottom end">
+            <template #activator="{ props: menuProps }">
+              <VBtn
+                v-bind="menuProps"
+                :variant="moreFilterCount ? 'tonal' : 'outlined'"
+                color="primary"
+                prepend-icon="tabler-adjustments-horizontal"
+              >
+                Filters
+                <VBadge v-if="moreFilterCount" :content="moreFilterCount" color="primary" inline class="ms-1" />
+              </VBtn>
+            </template>
+            <VCard width="340" class="pa-4">
+              <div v-if="smAndDown" class="d-flex flex-column gap-2 mb-4">
+                <AppSelect v-model="search.task_status_id" density="compact" placeholder="Any status" clearable :items="statuses" item-title="name" item-value="id" />
+                <AppSelect v-model="search.priority" density="compact" placeholder="Any priority" clearable :items="TASK_PRIORITIES" />
+                <AppAutocomplete v-model="search.tag" density="compact" placeholder="Any tag" clearable :items="taskStore.tagOptions" item-title="name" item-value="name" />
+              </div>
+              <div class="text-caption text-medium-emphasis mb-1">SHOW</div>
+              <VBtnToggle v-model="archivedFilter" mandatory density="compact" variant="outlined" color="primary" divided class="mb-4 w-100">
+                <VBtn value="active" class="flex-grow-1">Active</VBtn>
+                <VBtn value="with" class="flex-grow-1">+ Archived</VBtn>
+                <VBtn value="only" class="flex-grow-1">Archived</VBtn>
+              </VBtnToggle>
+              <VSwitch
+                :model-value="!!search.unassigned"
+                label="Unassigned only"
+                density="compact"
+                hide-details
+                @update:model-value="search.unassigned = $event ? 1 : null"
+              />
+              <VSwitch
+                :model-value="!!search.blocked"
+                label="Blocked only"
+                density="compact"
+                hide-details
+                class="mb-3"
+                @update:model-value="search.blocked = $event ? 1 : null"
+              />
+              <div class="text-caption text-medium-emphasis mb-1">ORGANIZATION</div>
+              <div class="d-flex flex-column gap-2">
+                <AppAutocomplete v-model="search.company_id" density="compact" placeholder="Any company" clearable :items="companies" item-title="name" item-value="id" prepend-inner-icon="tabler-building" />
+                <AppAutocomplete v-model="search.branch_id" density="compact" placeholder="Any branch" clearable :items="branches" item-title="name" item-value="id" prepend-inner-icon="tabler-building-store" />
+                <AppAutocomplete v-model="search.department_id" density="compact" placeholder="Any department" clearable :items="departments" item-title="name" item-value="id" prepend-inner-icon="tabler-sitemap" />
+                <AppAutocomplete v-model="search.team_id" density="compact" placeholder="Any team" clearable :items="teams" item-title="name" item-value="id" prepend-inner-icon="tabler-users-group" />
+              </div>
+            </VCard>
+          </VMenu>
+
+          <VMenu location="bottom end">
+            <template #activator="{ props: menuProps }">
+              <VBtn v-bind="menuProps" variant="outlined" color="secondary" icon size="small" aria-label="Sort and page size">
+                <VIcon icon="tabler-arrows-sort" />
+                <VTooltip activator="parent">{{ sortOptions.find((option) => option.value === sort)?.title }} · {{ search.paginate }} per page</VTooltip>
+              </VBtn>
+            </template>
+            <VList density="compact" min-width="220">
+              <VListSubheader>Sort by</VListSubheader>
+              <VListItem
+                v-for="option in sortOptions"
+                :key="option.title"
+                :active="sort === option.value"
+                @click="sort = option.value"
+              >
+                <VListItemTitle>{{ option.title }}</VListItemTitle>
+              </VListItem>
+              <VDivider class="my-1" />
+              <VListSubheader>Rows per page</VListSubheader>
+              <div class="d-flex gap-1 px-4 pb-2">
+                <VChip
+                  v-for="size in [10, 25, 50, 100]"
+                  :key="size"
+                  size="small"
+                  :color="search.paginate === size ? 'primary' : undefined"
+                  :variant="search.paginate === size ? 'tonal' : 'outlined'"
+                  @click="search.paginate = size"
+                >
+                  {{ size }}
+                </VChip>
+              </div>
+            </VList>
+          </VMenu>
+
+          <VBtn v-if="hasFilters" variant="text" size="small" @click="clearFilters">Clear</VBtn>
         </div>
-        <VExpandTransition>
-          <VRow v-if="showOrgFilters" dense class="mt-2">
-            <VCol cols="12" md="4">
-              <AppAutocomplete v-model="search.branch_id" placeholder="Any branch" clearable :items="branches" item-title="name" item-value="id" prepend-inner-icon="tabler-building-store" />
-            </VCol>
-            <VCol cols="12" md="4">
-              <AppAutocomplete v-model="search.department_id" placeholder="Any department" clearable :items="departments" item-title="name" item-value="id" prepend-inner-icon="tabler-sitemap" />
-            </VCol>
-            <VCol cols="12" md="4">
-              <AppAutocomplete v-model="search.team_id" placeholder="Any team" clearable :items="teams" item-title="name" item-value="id" prepend-inner-icon="tabler-users-group" />
-            </VCol>
-          </VRow>
-        </VExpandTransition>
       </VCardText>
       <VDivider />
 
@@ -605,6 +610,20 @@ onMounted(() => {
 
 .task-table tbody tr:hover {
   background: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.filter-search {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.filter-bar :deep(.filter-search .v-input) {
+  min-inline-size: 0;
+}
+
+.filter-field {
+  flex: 0 1 9.5rem;
+  min-inline-size: 8rem;
 }
 
 .quick-add__input {
