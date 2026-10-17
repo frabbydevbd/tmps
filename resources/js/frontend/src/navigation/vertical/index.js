@@ -13,6 +13,16 @@ export default [
     ],
   },
   {
+    heading: "Work Management",
+    permission: ["task"],
+  },
+  {
+    title: "Tasks",
+    icon: { icon: "tabler-checklist" },
+    to: { name: "task-task" },
+    permission: "task",
+  },
+  {
     heading: "Employee",
     permission: ["employee"],
   },
@@ -79,7 +89,7 @@ export default [
   },
   {
     heading: "Configarations",
-    permission: ["role", "gender"],
+    permission: ["role", "gender", "taskStatus"],
   },
   {
     title: "Setting",
@@ -94,6 +104,11 @@ export default [
         title: "Gender",
         to: { name: "configuration-gender" },
         permission: "gender",
+      },
+      {
+        title: "Task Status",
+        to: { name: "task-task-status" },
+        permission: "taskStatus",
       },
       {
         title: "Security",

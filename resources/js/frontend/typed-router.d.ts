@@ -33,6 +33,9 @@ declare module 'vue-router/auto-routes' {
     'reset-password': RouteRecordInfo<'reset-password', '/reset-password', Record<never, never>, Record<never, never>>,
     'setting-role': RouteRecordInfo<'setting-role', '/setting/role', Record<never, never>, Record<never, never>>,
     'setting-security': RouteRecordInfo<'setting-security', '/setting/security', Record<never, never>, Record<never, never>>,
+    'task-task': RouteRecordInfo<'task-task', '/task/task', Record<never, never>, Record<never, never>>,
+    'task-task-id': RouteRecordInfo<'task-task-id', '/task/task/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
+    'task-task-status': RouteRecordInfo<'task-task-status', '/task/task-status', Record<never, never>, Record<never, never>>,
     'two-factor-challenge': RouteRecordInfo<'two-factor-challenge', '/two-factor-challenge', Record<never, never>, Record<never, never>>,
   }
 }
