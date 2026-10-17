@@ -143,6 +143,13 @@ class Task extends Model
         return $this->hasMany(TaskChecklistItem::class)->orderBy('display_order')->orderBy('id');
     }
 
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(TaskTag::class, 'task_tag')
+            ->withoutGlobalScope('company')
+            ->orderBy('name');
+    }
+
     public function activities(): HasMany
     {
         return $this->hasMany(TaskActivity::class);
@@ -305,6 +312,11 @@ class Task extends Model
 
             if (! empty($data['created_by'])) {
                 $q->where('tasks.created_by', $data['created_by']);
+            }
+
+            if (! empty($data['tag'])) {
+                $tags = array_map(fn ($tag) => TaskTag::normalizeName((string) $tag), (array) $data['tag']);
+                $q->whereHas('tags', fn (Builder $sq) => $sq->whereIn('task_tags.name', $tags));
             }
 
             if (! empty($data['root_only'])) {

@@ -47,6 +47,11 @@ class TaskResource extends JsonResource
                 'title' => $this->parent->title,
             ] : null),
             'assignee' => $this->whenLoaded('assignee', fn () => $this->assignee ? new EmployeeResource($this->assignee) : null),
+            'tags' => $this->whenLoaded('tags', fn () => $this->tags->map(fn ($tag) => [
+                'id' => $tag->id,
+                'name' => $tag->name,
+                'color' => $tag->color,
+            ])->values()),
             'members' => EmployeeResource::collection($this->whenLoaded('members')),
             'followers' => EmployeeResource::collection($this->whenLoaded('followers')),
             'subtasks' => self::collection($this->whenLoaded('children')),

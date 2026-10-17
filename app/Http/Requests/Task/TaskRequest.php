@@ -55,6 +55,8 @@ class TaskRequest extends FormRequest
             'member_ids.*' => [...$employeeRule, Rule::notIn(array_filter([$this->assignee_id]))],
             'follower_ids' => 'nullable|array|max:100',
             'follower_ids.*' => $employeeRule,
+            'tags' => 'nullable|array|max:20',
+            'tags.*' => 'string|max:50|distinct:ignore_case',
             'start_date' => 'nullable|date_format:Y-m-d',
             'due_date' => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
             'estimate_minutes' => 'nullable|integer|min:1|max:100000',
