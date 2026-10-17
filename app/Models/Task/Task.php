@@ -41,6 +41,8 @@ class Task extends Model
 
     public const ORIGIN_DUPLICATE = 'duplicate';
 
+    public const ORIGIN_RECURRENCE = 'recurrence';
+
     /**
      * Maximum depth of nested subtasks, counting the root task as level one.
      */
@@ -70,6 +72,13 @@ class Task extends Model
      */
     public ?int $skippedPeople = null;
 
+    /**
+     * Recent occurrences of this task's series that the user can see.
+     *
+     * @var Collection<int, Task>|null
+     */
+    public ?Collection $seriesOccurrences = null;
+
     protected function casts(): array
     {
         return [
@@ -85,6 +94,8 @@ class Task extends Model
             'start_date' => 'date',
             'due_date' => 'date',
             'completed_at' => 'datetime',
+            'recurrence_id' => 'integer',
+            'occurrence_date' => 'date',
             'archived_at' => 'datetime',
         ];
     }
@@ -184,6 +195,11 @@ class Task extends Model
         return $this->belongsToMany(TaskTag::class, 'task_tag')
             ->withoutGlobalScope('company')
             ->orderBy('name');
+    }
+
+    public function recurrence(): BelongsTo
+    {
+        return $this->belongsTo(TaskRecurrence::class, 'recurrence_id');
     }
 
     public function activities(): HasMany

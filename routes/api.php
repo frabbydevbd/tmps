@@ -14,6 +14,7 @@ use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
+use App\Http\Controllers\v1\Task\TaskRecurrenceController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use App\Http\Controllers\v1\Task\TaskTemplateController;
 use Illuminate\Support\Facades\Route;
@@ -101,6 +102,9 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
             Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
             Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');
+            Route::post('recurrence/preview', [TaskRecurrenceController::class, 'preview'])->middleware('permission:task.access')->name('task.recurrence.preview');
+            Route::put('recurrence', [TaskRecurrenceController::class, 'update'])->middleware('permission:task.edit')->name('task.recurrence.update');
+            Route::delete('recurrence', [TaskRecurrenceController::class, 'destroy'])->middleware('permission:task.edit')->name('task.recurrence.destroy');
             Route::post('save-as-template', [TaskTemplateController::class, 'saveFromTask'])->middleware('permission:task-template.create')->name('task.save-as-template');
 
             Route::middleware('permission:task.edit')->group(function () {

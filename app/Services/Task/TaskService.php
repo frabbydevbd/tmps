@@ -268,6 +268,16 @@ final class TaskService
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
 
+        if ($task->recurrence_id) {
+            $task->load('recurrence');
+            $task->seriesOccurrences = Task::accessible()
+                ->with('status:id,name,category,color')
+                ->where('recurrence_id', $task->recurrence_id)
+                ->orderByDesc('occurrence_date')
+                ->limit(10)
+                ->get(['tasks.id', 'tasks.code', 'tasks.title', 'tasks.task_status_id', 'tasks.occurrence_date', 'tasks.due_date', 'tasks.archived_at']);
+        }
+
         $user = auth('api')->user();
         $task->abilities = [
             'manage' => $task->isManageableBy($user),
@@ -478,6 +488,10 @@ final class TaskService
             ], $reason);
         });
 
+        if ($task->recurrence_id && $task->status()->first()?->isClosed()) {
+            app(TaskRecurrenceService::class)->handleOccurrenceClosed($task->refresh());
+        }
+
         return $this->showTask($task->refresh());
     }
 
@@ -556,11 +570,12 @@ final class TaskService
     }
 
     /**
-     * Insert a task, give it its code and record its creation.
+     * Insert a task, give it its code and record its creation. Also used for
+     * generated occurrences of recurring tasks.
      *
      * @param  array<string, mixed>  $attributes
      */
-    private function createTaskRecord(array $attributes): Task
+    public function createTaskRecord(array $attributes): Task
     {
         $task = Task::create($attributes);
         $task->forceFill(['code' => Task::codeFor($task->id)])->saveQuietly();
@@ -581,7 +596,7 @@ final class TaskService
         }
     }
 
-    private function defaultStatusId(): int
+    public function defaultStatusId(): int
     {
         $statusId = TaskStatus::where('is_default', true)->where('is_active', true)->value('id');
         if (! $statusId) {
