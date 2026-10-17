@@ -29,21 +29,6 @@ const due = computed(() => dueHint(props.task));
 const progress = computed(() => (props.task.progress?.total ? props.task.progress : null));
 const selected = computed(() => taskStore.selectedIds.includes(props.task.id));
 
-const unitLabel = (unit) => [unit.department?.name, unit.team?.name].filter(Boolean).join(" · ") || unit.company?.name;
-// Several people from the same team give the same label; show it once.
-const units = computed(() => {
-  const seen = new Set();
-
-  return (props.task.org_units ?? []).filter((unit) => {
-    const key = `${unit.company?.id}|${unitLabel(unit)}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-
-    return true;
-  });
-});
-const companies = computed(() => [...new Set(units.value.map((unit) => unit.company?.name))]);
-
 const assigneeMenu = ref(false);
 const dueMenu = ref(false);
 
@@ -65,32 +50,39 @@ const setDue = async (date) => {
 </script>
 
 <template>
-  <tr :class="{ 'row-selected': selected, 'row-child': props.level > 0 }">
-    <td v-if="props.selectable">
-      <VCheckboxBtn :model-value="selected" :aria-label="`Select ${props.task.code}`" @update:model-value="toggleSelected" />
-    </td>
-
-    <td class="py-3 task-title-cell">
-      <div class="d-flex align-start" :style="{ paddingInlineStart: `${props.level * 24}px` }">
+  <tr :class="[`row-level-${Math.min(props.level, 3)}`, { 'row-selected': selected }]">
+    <td v-if="props.selectable || props.tree" class="control-cell">
+      <div class="d-flex align-center">
+        <VCheckboxBtn
+          v-if="props.selectable"
+          :model-value="selected"
+          density="compact"
+          :aria-label="`Select ${props.task.code}`"
+          @update:model-value="toggleSelected"
+        />
         <IconBtn
           v-if="props.tree && props.task.subtasks_count"
           size="small"
-          class="me-1 mt-n1"
           :aria-label="isExpanded ? 'Hide subtasks' : 'Show subtasks'"
           @click="taskStore.toggleChildren(props.task)"
         >
           <VIcon :icon="isExpanded ? 'tabler-chevron-down' : 'tabler-chevron-right'" size="18" />
         </IconBtn>
-        <span v-else-if="props.tree" class="tree-spacer" />
-        <div class="min-w-0">
+      </div>
+    </td>
+
+    <td class="py-2 task-title-cell">
+      <div class="d-flex align-center gap-1" :style="{ paddingInlineStart: `${props.level * 20}px` }">
+        <VIcon v-if="props.level" icon="tabler-corner-down-right" size="16" class="text-medium-emphasis flex-shrink-0" />
+        <div class="min-w-0 title-block">
           <RouterLink
             :to="{ name: 'task-task-id', params: { id: props.task.id } }"
-            class="text-body-1 font-weight-medium text-high-emphasis task-link"
+            class="text-body-1 font-weight-medium text-high-emphasis task-link d-block text-truncate"
+            :title="props.task.title"
           >
-            <VIcon v-if="props.level" icon="tabler-subtask" size="16" class="me-1 text-medium-emphasis" />
             {{ props.task.title }}
           </RouterLink>
-          <div class="d-flex flex-wrap align-center gap-1 text-body-2 text-medium-emphasis">
+          <div class="d-flex align-center gap-1 text-body-2 text-medium-emphasis">
             <span>{{ props.task.code }}</span>
             <template v-if="!props.tree && props.task.parent">
               <VIcon icon="tabler-corner-down-right" size="14" />
@@ -98,36 +90,13 @@ const setDue = async (date) => {
                 {{ props.task.parent.code }}
               </RouterLink>
             </template>
+            <span v-if="props.tree && props.task.subtasks_count" class="d-flex align-center">
+              · <VIcon icon="tabler-subtask" size="14" class="mx-1" />{{ props.task.subtasks_count }}
+            </span>
             <VIcon v-if="props.task.recurrence_id" icon="tabler-repeat" size="14" color="primary">
               <VTooltip activator="parent">Part of a repeating series</VTooltip>
             </VIcon>
             <VChip v-if="isArchived" size="x-small" variant="outlined">Archived</VChip>
-          </div>
-          <div v-if="units.length || props.task.tags?.length" class="d-flex flex-wrap gap-1 mt-1">
-            <VChip
-              v-for="unit in units.slice(0, 2)"
-              :key="unit.id"
-              size="x-small"
-              variant="outlined"
-              prepend-icon="tabler-building"
-            >
-              {{ unitLabel(unit) }}
-              <VTooltip activator="parent">
-                {{ [unit.company?.name, unit.branch?.name, unit.department?.name, unit.team?.name].filter(Boolean).join(" › ") }}
-              </VTooltip>
-            </VChip>
-            <span v-if="units.length > 2" class="text-caption text-disabled">+{{ units.length - 2 }}</span>
-            <VChip v-if="companies.length > 1" size="x-small" color="info" variant="tonal">{{ companies.length }} companies</VChip>
-            <VChip
-              v-for="tag in props.task.tags?.slice(0, 2)"
-              :key="tag.id"
-              size="x-small"
-              :color="tag.color"
-              variant="tonal"
-              @click="taskStore.search.tag = tag.name"
-            >
-              {{ tag.name }}
-            </VChip>
           </div>
         </div>
       </div>
@@ -165,9 +134,9 @@ const setDue = async (date) => {
     <td>
       <VMenu :disabled="!canManage">
         <template #activator="{ props: menuProps }">
-          <span v-bind="menuProps" class="d-flex align-center gap-1" :class="{ 'editable-cell': canManage }">
+          <span v-bind="menuProps" class="d-flex align-center gap-1" :class="{ 'editable-cell': canManage }" :title="`${props.task.priority?.label} priority`">
             <VIcon :icon="props.task.priority?.value >= 4 ? 'tabler-flag-filled' : 'tabler-flag'" :color="priorityColor(props.task.priority?.value)" size="18" />
-            {{ props.task.priority?.label }}
+            <span class="priority-label">{{ props.task.priority?.label }}</span>
           </span>
         </template>
         <VList density="compact">
@@ -189,7 +158,7 @@ const setDue = async (date) => {
               <VAvatar :color="avatarColor(props.task.assignee.id)" variant="tonal" size="30">
                 <span class="text-sm font-weight-medium">{{ initials(props.task.assignee.name) }}</span>
               </VAvatar>
-              <span>{{ props.task.assignee.name }}</span>
+              <span class="assignee-name text-truncate" :title="props.task.assignee.name">{{ props.task.assignee.name }}</span>
             </template>
             <span v-else class="text-disabled d-flex align-center gap-1">
               <VIcon icon="tabler-user-off" size="18" /> Unassigned
@@ -230,7 +199,7 @@ const setDue = async (date) => {
       </VMenu>
     </td>
 
-    <td style="min-inline-size: 7rem">
+    <td class="col-progress" style="min-inline-size: 7rem">
       <template v-if="progress">
         <div class="d-flex justify-space-between text-caption mb-1">
           <span>{{ progress.percent }}%</span>
@@ -267,7 +236,7 @@ const setDue = async (date) => {
       tree
     />
     <tr v-if="!taskStore.children[props.task.id]">
-      <td :colspan="props.selectable ? 8 : 7" class="text-caption text-disabled" :style="{ paddingInlineStart: `${(props.level + 1) * 24 + 56}px` }">
+      <td :colspan="8" class="text-caption text-disabled" :style="{ paddingInlineStart: `${(props.level + 1) * 20 + 80}px` }">
         Loading subtasks…
       </td>
     </tr>
@@ -275,9 +244,24 @@ const setDue = async (date) => {
 </template>
 
 <style scoped>
+.control-cell {
+  inline-size: 4.5rem;
+  padding-inline: 8px 0 !important;
+  white-space: nowrap;
+}
+
 .task-title-cell {
-  max-inline-size: 30rem;
-  white-space: normal;
+  inline-size: 100%;
+}
+
+/* Long titles are cut with an ellipsis so the row stays two lines and the
+   table never pushes the action column off screen. */
+.title-block {
+  max-inline-size: clamp(11rem, 18vw, 22rem);
+}
+
+.assignee-name {
+  max-inline-size: 8rem;
 }
 
 .task-link {
@@ -288,18 +272,35 @@ const setDue = async (date) => {
   color: rgb(var(--v-theme-primary)) !important;
 }
 
-.tree-spacer {
-  display: inline-block;
-  flex: 0 0 auto;
-  inline-size: 34px;
+/* Each subtask level is a little more tinted, with an accent on the left. */
+.row-level-1 {
+  background: rgba(var(--v-theme-primary), 0.04);
+}
+
+.row-level-2 {
+  background: rgba(var(--v-theme-primary), 0.08);
+}
+
+.row-level-3 {
+  background: rgba(var(--v-theme-primary), 0.12);
+}
+
+.row-level-1 > td:first-child,
+.row-level-2 > td:first-child,
+.row-level-3 > td:first-child {
+  box-shadow: inset 3px 0 0 rgba(var(--v-theme-primary), 0.5);
 }
 
 .row-selected {
-  background: rgba(var(--v-theme-primary), 0.05);
+  background: rgba(var(--v-theme-primary), 0.1);
 }
 
-.row-child {
-  background: rgba(var(--v-theme-on-surface), 0.015);
+/* Laptop widths: progress is hidden and priority shows as a flag only. */
+@media (max-width: 1399px) {
+  .col-progress,
+  .priority-label {
+    display: none;
+  }
 }
 
 .editable-cell {
