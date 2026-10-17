@@ -2,6 +2,7 @@
 
 use App\Models\Authorization\Permission;
 use App\Models\Authorization\Role;
+use App\Models\Organization\Branch;
 use App\Models\Organization\Company;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -129,4 +130,21 @@ test('a scoped user can see a company right after creating it', function () {
         ->assertOk()
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $companyId);
+});
+
+test('cannot delete a company that still has branches', function () {
+    Branch::factory()->create(['company_id' => $this->model->id]);
+
+    $this->deleteJson(route('company.destroy', $this->model->id))
+        ->assertConflict()
+        ->assertJsonPath('status', false);
+
+    $this->assertDatabaseHas('companies', ['id' => $this->model->id]);
+});
+
+test('creating a company whose slug already exists returns a conflict', function () {
+    Company::factory()->create(['name' => 'Acme Ltd']);
+    $payload = Company::factory()->make(['name' => 'Acme-Ltd'])->toArray();
+
+    $this->postJson(route('company.store'), $payload)->assertConflict();
 });
