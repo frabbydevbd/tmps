@@ -102,15 +102,17 @@ final class EmployeeService
     {
         $employee = Employee::findOrFail($employeeId);
 
-        $employee->update($data);
-        $user = User::where('employee_id', $employee->id)->first();
-        if ($user) {
-            $user->update([
-                'is_active' => $data['is_active'] && $employee->is_auth,
-            ]);
-        }
+        return DB::transaction(function () use ($employee, $data) {
+            $employee->update($data);
+            $user = User::where('employee_id', $employee->id)->first();
+            if ($user) {
+                $user->update([
+                    'is_active' => $data['is_active'] && $employee->is_auth,
+                ]);
+            }
 
-        return $employee;
+            return $employee;
+        });
     }
 
     public function showEmployee(Employee $employee): Employee

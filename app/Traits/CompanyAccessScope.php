@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 
 trait CompanyAccessScope
 {
-    protected static function booted(): void
+    public static function bootCompanyAccessScope(): void
     {
         static::addGlobalScope('company', function (Builder $builder) {
             $user = auth('api')->user();

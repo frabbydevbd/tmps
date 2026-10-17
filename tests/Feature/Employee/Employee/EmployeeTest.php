@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Notifications\Employee\EmployeeWelcomeNotification;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Passport\Passport;
@@ -179,4 +180,63 @@ test('cannot update an employee with a token issued for another employee', funct
         'status' => 1,
         'token' => $token,
     ])->assertForbidden();
+});
+
+/**
+ * Data scope - users without all.company.access only see their companies' employees
+ */
+function scopeUserToCompany(User $user, Company $company): void
+{
+    $user->role->permissions()->sync(
+        Permission::whereNotIn('slug', ['all.company.access', 'all.branch.access'])->pluck('id')
+    );
+    cache()->forget("role:{$user->role_id}:permissions");
+
+    DB::table('user_company_scopes')->insert([
+        'user_id' => $user->id,
+        'company_id' => $company->id,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    cache()->forget("user:{$user->id}:companies");
+    cache()->forget("user:{$user->id}:company_ids");
+}
+
+test('employee list is limited to the user company scope', function () {
+    $myCompany = Company::factory()->create();
+    $otherCompany = Company::factory()->create();
+    $myEmployee = Employee::factory()->create(['company_id' => $myCompany->id]);
+    $otherEmployee = Employee::factory()->create(['company_id' => $otherCompany->id]);
+    scopeUserToCompany($this->user, $myCompany);
+
+    $ids = collect($this->getJson(route('employee.index'))->assertOk()->json('data'))->pluck('id');
+
+    expect($ids)->toContain($myEmployee->id)
+        ->not->toContain($otherEmployee->id);
+});
+
+test('cannot show an employee outside the user company scope', function () {
+    $myCompany = Company::factory()->create();
+    $otherEmployee = Employee::factory()->create(['company_id' => Company::factory()->create()->id]);
+    scopeUserToCompany($this->user, $myCompany);
+
+    $this->getJson(route('employee.show', $otherEmployee->id))->assertNotFound();
+});
+
+test('cannot update an employee outside the user company scope', function () {
+    $myCompany = Company::factory()->create();
+    $otherEmployee = Employee::factory()->create(['company_id' => Company::factory()->create()->id]);
+    $token = encrypt(['uid' => $this->user->id, 'id' => $otherEmployee->id, 'ti' => now()->timestamp]);
+    scopeUserToCompany($this->user, $myCompany);
+
+    $this->putJson(route('employee.update', $otherEmployee->id), [
+        'code' => $otherEmployee->code,
+        'first_name' => 'Updated',
+        'last_name' => 'Name',
+        'gender_id' => $otherEmployee->gender_id,
+        'status' => 1,
+        'token' => $token,
+    ])->assertNotFound();
+
+    expect($otherEmployee->fresh()->first_name)->not->toBe('Updated');
 });
