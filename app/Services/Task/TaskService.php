@@ -17,6 +17,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 final class TaskService
 {
@@ -143,6 +144,106 @@ final class TaskService
 
             return $this->showTask($task);
         });
+    }
+
+    /**
+     * Copy a task next to the original with the chosen parts. People who are
+     * no longer assignable are left out and counted in skipped_people.
+     *
+     * @param  array{title?: string|null, include_subtasks?: bool, include_checklist?: bool, include_assignees?: bool, include_followers?: bool, include_tags?: bool, include_dates?: bool, include_dependencies?: bool, request_id?: string|null}  $options
+     */
+    public function duplicateTask(Task $source, array $options): Task
+    {
+        return $this->once($options['request_id'] ?? null, "duplicate:{$source->id}", function () use ($source, $options) {
+            $this->assertOrganizationAccessible([
+                'company_id' => $source->company_id,
+                'branch_id' => $source->branch_id,
+            ], auth('api')->user());
+
+            $parentId = $source->parent_id
+                && Task::accessible()->whereKey($source->parent_id)->whereNull('archived_at')->exists()
+                ? $source->parent_id
+                : null;
+            $statusId = $this->defaultStatusId();
+            $skippedPeople = 0;
+
+            $copy = DB::transaction(function () use ($source, $options, $parentId, $statusId, &$skippedPeople) {
+                $title = $options['title'] ?? null;
+                $copy = $this->copyTask($source, $parentId, $options, $statusId, $title ?: Str::limit('Copy of '.$source->title, 255, ''), $skippedPeople);
+
+                if (! empty($options['include_dependencies'])) {
+                    $blockerIds = $source->blockedBy()->withoutGlobalScopes()->whereNull('tasks.archived_at')->pluck('tasks.id');
+                    $copy->blockedBy()->attach($blockerIds, ['created_by' => auth('api')->id()]);
+                }
+
+                $this->activityService->record($source, 'duplicated', ['copy' => ['to' => ['id' => $copy->id, 'name' => $copy->code]]]);
+
+                return $copy;
+            });
+
+            $copy = $this->showTask($copy);
+            $copy->skippedPeople = $skippedPeople;
+
+            return $copy;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $options
+     */
+    private function copyTask(Task $original, ?int $parentId, array $options, int $statusId, string $title, int &$skippedPeople): Task
+    {
+        $assignable = function (array $employeeIds) use ($original, &$skippedPeople): array {
+            $employeeIds = array_values(array_filter($employeeIds));
+            $allowed = $employeeIds
+                ? $this->assignableEmployeeQuery($original->company_id)->whereIn('id', $employeeIds)->pluck('id')->all()
+                : [];
+            $skippedPeople += count($employeeIds) - count($allowed);
+
+            return $allowed;
+        };
+
+        $withPeople = ! empty($options['include_assignees']);
+        $assigneeId = $withPeople ? ($assignable([$original->assignee_id])[0] ?? null) : null;
+
+        $copy = $this->createTaskRecord([
+            'company_id' => $original->company_id,
+            'branch_id' => $original->branch_id,
+            'department_id' => $original->department_id,
+            'team_id' => $original->team_id,
+            'parent_id' => $parentId,
+            'title' => $title,
+            'description' => $original->description,
+            'acceptance_criteria' => $original->acceptance_criteria,
+            'priority' => $original->priority,
+            'estimate_minutes' => $original->estimate_minutes,
+            'start_date' => ! empty($options['include_dates']) ? $original->start_date : null,
+            'due_date' => ! empty($options['include_dates']) ? $original->due_date : null,
+            'assignee_id' => $assigneeId,
+            'task_status_id' => $statusId,
+            'origin_type' => Task::ORIGIN_DUPLICATE,
+            'origin_id' => $original->id,
+        ]);
+
+        $userId = auth('api')->id();
+        if ($withPeople) {
+            $copy->members()->attach($assignable($original->members()->pluck('employees.id')->all()), ['created_by' => $userId]);
+        }
+        if (! empty($options['include_followers'])) {
+            $copy->followers()->attach($assignable($original->followers()->pluck('employees.id')->all()), ['created_by' => $userId]);
+        }
+        if (! empty($options['include_tags'])) {
+            $copy->tags()->attach($original->tags()->pluck('task_tags.id'));
+        }
+        if (! empty($options['include_checklist'])) {
+            $this->createChecklist($copy, $original->checklistItems()->pluck('title')->all());
+        }
+        if (! empty($options['include_subtasks'])) {
+            $original->children()->accessible()->whereNull('tasks.archived_at')->orderBy('tasks.id')->get()
+                ->each(fn (Task $child) => $this->copyTask($child, $copy->id, $options, $statusId, $child->title, $skippedPeople));
+        }
+
+        return $copy;
     }
 
     public function showTask(Task $task): Task

@@ -39,6 +39,8 @@ class Task extends Model
 
     public const ORIGIN_MANUAL = 'manual';
 
+    public const ORIGIN_DUPLICATE = 'duplicate';
+
     /**
      * Maximum depth of nested subtasks, counting the root task as level one.
      */
@@ -62,6 +64,11 @@ class Task extends Model
      * @var Collection<int, TaskStatus>|null
      */
     public ?Collection $allowedStatusOptions = null;
+
+    /**
+     * People left out when this task was created as a duplicate.
+     */
+    public ?int $skippedPeople = null;
 
     protected function casts(): array
     {

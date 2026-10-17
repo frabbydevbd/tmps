@@ -64,6 +64,30 @@ class TaskController extends Controller
         return successResponse(new TaskResource($data), 'Successfully archived.');
     }
 
+    public function duplicate(Request $request, Task $task): JsonResponse
+    {
+        $options = $request->validate([
+            'title' => 'nullable|string|max:255',
+            'include_subtasks' => 'boolean',
+            'include_checklist' => 'boolean',
+            'include_assignees' => 'boolean',
+            'include_followers' => 'boolean',
+            'include_tags' => 'boolean',
+            'include_dates' => 'boolean',
+            'include_dependencies' => 'boolean',
+            'request_id' => 'nullable|string|max:64',
+        ]);
+        $copy = $this->service->duplicateTask($task, $options);
+
+        $message = 'Task duplicated.';
+        if ($copy->skippedPeople) {
+            $who = $copy->skippedPeople === 1 ? '1 person was' : "{$copy->skippedPeople} people were";
+            $message .= " {$who} not copied because they are inactive or outside your access.";
+        }
+
+        return successResponse(new TaskResource($copy), $message, 201);
+    }
+
     public function restore(Task $task): JsonResponse
     {
         $data = $this->service->restoreTask($task);
