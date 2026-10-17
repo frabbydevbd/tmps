@@ -7,7 +7,9 @@ import {
   useTaskStore,
 } from "@/store/features/task/Task.js";
 import { useTaskStatusStore } from "@/store/features/task/TaskStatus.js";
+import TaskBulkBar from "@/views/pages/task/task/TaskBulkBar.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
+import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
 import TaskSummaryCards from "@/views/pages/task/task/TaskSummaryCards.vue";
 import {
   avatarColor,
@@ -175,6 +177,28 @@ watch(
 const priorityIcon = (value) =>
   value >= 4 ? "tabler-flag-filled" : "tabler-flag";
 
+const isTemplatePickerOpen = ref(false);
+
+const pageIds = computed(() => (tasks.value?.data ?? []).map((task) => task.id));
+const allOnPageSelected = computed(
+  () => pageIds.value.length > 0 && pageIds.value.every((id) => taskStore.selectedIds.includes(id)),
+);
+const toggleAllOnPage = (checked) => {
+  taskStore.selectedIds = checked
+    ? [...new Set([...taskStore.selectedIds, ...pageIds.value])]
+    : taskStore.selectedIds.filter((id) => !pageIds.value.includes(id));
+};
+const toggleTask = (id, checked) => {
+  taskStore.selectedIds = checked
+    ? [...taskStore.selectedIds, id]
+    : taskStore.selectedIds.filter((selectedId) => selectedId !== id);
+};
+
+// Keep only selections that are still on screen after reloads and filter changes.
+watch(pageIds, (ids) => {
+  taskStore.selectedIds = taskStore.selectedIds.filter((id) => ids.includes(id));
+});
+
 const progressOf = (task) => (task.progress?.total ? task.progress : null);
 
 watch(
@@ -203,13 +227,28 @@ onMounted(() => {
         </div>
       </div>
       <VSpacer />
-      <VBtn
-        v-if="taskPermission?.create"
-        prepend-icon="tabler-plus"
-        @click="taskStore.create({ company_id: search.company_id })"
-      >
-        New task
-      </VBtn>
+      <VBtnGroup v-if="taskPermission?.create" color="primary" variant="elevated" density="comfortable" divided>
+        <VBtn prepend-icon="tabler-plus" @click="taskStore.create({ company_id: search.company_id })">
+          New task
+        </VBtn>
+        <VMenu location="bottom end">
+          <template #activator="{ props: menuProps }">
+            <VBtn v-bind="menuProps" icon="tabler-chevron-down" aria-label="More ways to create" />
+          </template>
+          <VList density="compact">
+            <VListItem
+              prepend-icon="tabler-file-plus"
+              title="Blank task"
+              @click="taskStore.create({ company_id: search.company_id })"
+            />
+            <VListItem
+              prepend-icon="tabler-template"
+              title="From template…"
+              @click="isTemplatePickerOpen = true"
+            />
+          </VList>
+        </VMenu>
+      </VBtnGroup>
     </div>
 
     <TaskSummaryCards
@@ -410,9 +449,18 @@ onMounted(() => {
         </VList>
 
         <!-- Desktop: table -->
-        <VTable v-else class="task-table text-no-wrap">
+        <TaskBulkBar v-if="!smAndDown && taskPermission?.edit" />
+        <VTable v-if="!smAndDown" class="task-table text-no-wrap">
           <thead>
             <tr>
+              <th v-if="taskPermission?.edit" style="inline-size: 3rem">
+                <VCheckboxBtn
+                  :model-value="allOnPageSelected"
+                  :indeterminate="!allOnPageSelected && taskStore.selectedIds.length > 0"
+                  aria-label="Select all tasks on this page"
+                  @update:model-value="toggleAllOnPage"
+                />
+              </th>
               <th>Task</th>
               <th>Status</th>
               <th>Priority</th>
@@ -423,7 +471,18 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="task in tasks.data" :key="task.id">
+            <tr
+              v-for="task in tasks.data"
+              :key="task.id"
+              :class="{ 'row-selected': taskStore.selectedIds.includes(task.id) }"
+            >
+              <td v-if="taskPermission?.edit">
+                <VCheckboxBtn
+                  :model-value="taskStore.selectedIds.includes(task.id)"
+                  :aria-label="`Select ${task.code}`"
+                  @update:model-value="toggleTask(task.id, $event)"
+                />
+              </td>
               <td class="py-3 task-title-cell">
                 <RouterLink
                   :to="{ name: 'task-task-id', params: { id: task.id } }"
@@ -569,6 +628,7 @@ onMounted(() => {
       />
     </VCard>
     <TaskForm />
+    <TemplatePickerDialog v-model="isTemplatePickerOpen" :company-id="search.company_id" />
   </div>
 </template>
 
@@ -588,6 +648,10 @@ onMounted(() => {
 
 .task-table tbody tr:hover {
   background: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.row-selected {
+  background: rgba(var(--v-theme-primary), 0.05);
 }
 
 .is-refreshing {

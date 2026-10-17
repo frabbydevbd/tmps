@@ -12,10 +12,12 @@ use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
+use App\Models\Task\TaskTemplate;
 use App\Models\User;
 use App\Services\Task\TaskChecklistService;
 use App\Services\Task\TaskDependencyService;
 use App\Services\Task\TaskService;
+use App\Services\Task\TaskTemplateService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -69,6 +71,7 @@ class TaskDemoSeeder extends Seeder
         }
 
         DB::transaction(fn () => $this->addChecklistsTagsAndDependencies($admin));
+        DB::transaction(fn () => $this->addTemplatesAndCopies($admin));
 
         Carbon::setTestNow();
         $this->command?->info('Task demo data ready. Demo logins (password '.self::DEMO_PASSWORD.'):');
@@ -441,6 +444,73 @@ class TaskDemoSeeder extends Seeder
         $this->actAs($admin, 2);
         $block('Renew SSL certificates', 'Quarterly security patching for production servers');
         $block('Set up staging monitoring alerts', 'Quarterly security patching for production servers');
+    }
+
+    /**
+     * Increment 1.4 walk-through data: templates, a task created from one and
+     * a duplicate. Skipped once the demo templates exist.
+     */
+    private function addTemplatesAndCopies(User $admin): void
+    {
+        $company = Company::where('name', self::COMPANY_NAME)->firstOrFail();
+        if (TaskTemplate::withoutGlobalScopes()->where('name', 'Monthly security patching (Demo)')->exists()) {
+            $this->command?->info('Template and duplicate demo data already exists.');
+
+            return;
+        }
+
+        $templates = app(TaskTemplateService::class);
+        $member = User::where('email', 'demo.member@tmps.test')->firstOrFail();
+        $operations = Department::where('company_id', $company->id)->where('name', 'Operations')->firstOrFail();
+
+        $this->actAs($admin, 4);
+        $templates->storeTaskTemplate([
+            'company_id' => $company->id,
+            'name' => 'Monthly security patching (Demo)',
+            'description' => 'Use on the first Monday of every month.',
+            'task_title' => 'Monthly security patching',
+            'acceptance_criteria' => "All hosts patched\nScanner shows no critical CVEs",
+            'priority' => Task::PRIORITY_HIGH,
+            'estimate_minutes' => 8 * 60,
+            'due_in_days' => 5,
+            'tags' => ['security', 'infra'],
+            'checklist' => ['Patch staging', 'Patch production web servers', 'Patch database servers', 'Run vulnerability scan'],
+            'subtasks' => [['title' => 'Announce the maintenance window', 'priority' => Task::PRIORITY_MEDIUM, 'due_in_days' => 1]],
+            'is_active' => true,
+        ]);
+        $onboarding = $templates->storeTaskTemplate([
+            'company_id' => null,
+            'name' => 'New joiner onboarding (Demo)',
+            'description' => 'Shared by every company. Covers the first week of a new joiner.',
+            'task_title' => 'Onboard new joiner',
+            'priority' => Task::PRIORITY_MEDIUM,
+            'estimate_minutes' => 6 * 60,
+            'due_in_days' => 7,
+            'tags' => ['hr', 'onboarding'],
+            'checklist' => ['Order laptop', 'Create accounts', 'Share the handbook'],
+            'subtasks' => [
+                ['title' => 'Book the induction session', 'priority' => Task::PRIORITY_MEDIUM, 'due_in_days' => 2],
+                ['title' => 'Assign an onboarding buddy', 'priority' => Task::PRIORITY_LOW, 'due_in_days' => 1],
+            ],
+            'is_active' => true,
+        ]);
+
+        $this->actAs($admin, 2);
+        $draft = $templates->draftFromTemplate($onboarding, $company->id);
+        unset($draft['template_name']);
+        $this->tasks->storeTask([
+            ...$draft,
+            'title' => 'Onboard Nadia Rahman (support engineer)',
+            'branch_id' => $operations->branch_id,
+            'department_id' => $operations->id,
+            'assignee_id' => $this->people['sadia']->id ?? Employee::where('code', 'DEMO-SADIA')->value('id'),
+        ]);
+
+        $this->actAs($member, 1);
+        $this->tasks->duplicateTask(
+            Task::withoutGlobalScopes()->where('company_id', $company->id)->where('title', 'Fix flaky login test on CI')->firstOrFail(),
+            ['title' => 'Fix flaky checkout test on CI', 'include_checklist' => true, 'include_tags' => true, 'include_assignees' => true]
+        );
     }
 
     private function subtask(Task $parent, string $title, Employee $assignee, int $startDay, int $dueDay, int $priority, int $estimate): Task

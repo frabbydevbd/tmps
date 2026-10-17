@@ -77,6 +77,7 @@ class TaskResource extends JsonResource
             'completed_at' => $this->when(isset($this->company_id), $this->completed_at),
             'is_overdue' => $this->whenLoaded('status', fn () => $this->isOverdue()),
             'origin_type' => $this->when(isset($this->origin_type), $this->origin_type),
+            'origin_id' => $this->when(isset($this->origin_type), $this->origin_id),
             'archived_at' => $this->archived_at,
             'archivedBy' => $this->whenLoaded('archivedBy', fn () => $this->archivedBy ? new CreatedOrUpdatedByResource($this->archivedBy) : null),
             'lock_version' => $this->when(isset($this->lock_version), $this->lock_version),

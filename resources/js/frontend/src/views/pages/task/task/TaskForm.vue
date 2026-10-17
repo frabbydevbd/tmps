@@ -1,6 +1,8 @@
 <script setup>
 import { useCommonStore } from "@/store/Common.js";
 import { TASK_PRIORITIES, useTaskStore } from "@/store/features/task/Task.js";
+import ChecklistDraftEditor from "@/views/pages/task/task/ChecklistDraftEditor.vue";
+import SubtaskDraftEditor from "@/views/pages/task/task/SubtaskDraftEditor.vue";
 import { avatarColor, initials } from "@/views/pages/task/task/taskDisplay.js";
 import { computed, onMounted, watch } from "vue";
 
@@ -121,6 +123,16 @@ onMounted(() => {
             class="mb-4"
           >
             {{ form.errors.get("error") }}
+          </VAlert>
+          <VAlert
+            v-if="!form.id && taskStore.draftTemplateName"
+            type="info"
+            variant="tonal"
+            icon="tabler-template"
+            class="mb-4"
+          >
+            Prefilled from the <b>{{ taskStore.draftTemplateName }}</b> template. Change anything
+            before saving — nothing is created until you press Create.
           </VAlert>
           <v-row>
             <v-col cols="12">
@@ -368,6 +380,25 @@ onMounted(() => {
               />
             </v-col>
           </v-row>
+
+          <template v-if="!form.id">
+            <div class="form-section">
+              <VIcon icon="tabler-list-check" size="18" />
+              Checklist & subtasks
+            </div>
+            <v-row>
+              <v-col cols="12" md="5">
+                <div class="text-body-2 text-medium-emphasis mb-2">Checklist</div>
+                <ChecklistDraftEditor v-model="form.checklist" :errors="form.errors" />
+              </v-col>
+              <v-col cols="12" md="7">
+                <div class="text-body-2 text-medium-emphasis mb-2">
+                  Subtasks (created with the same company, branch, department and team)
+                </div>
+                <SubtaskDraftEditor v-model="form.subtasks" :errors="form.errors" />
+              </v-col>
+            </v-row>
+          </template>
         </v-card-text>
         <VDivider />
         <v-card-actions class="justify-end px-6 py-4">

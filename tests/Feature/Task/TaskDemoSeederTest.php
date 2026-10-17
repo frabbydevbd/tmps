@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Task\Task;
+use App\Models\Task\TaskTemplate;
 use App\Models\User;
 use Database\Seeders\AccessSeeder;
 use Database\Seeders\DemoDataSeeder;
@@ -20,11 +21,11 @@ test('demo data builds tasks in every lifecycle state with history', function ()
     $this->seed(DemoDataSeeder::class);
 
     $tasks = Task::withoutGlobalScopes()->with('status')->get();
-    expect($tasks)->toHaveCount(15)
+    expect($tasks)->toHaveCount(19)
         ->and($tasks->pluck('status.category')->unique()->sort()->values()->all())
         ->toBe(['cancelled', 'done', 'in_progress', 'review', 'todo'])
         ->and($tasks->whereNotNull('archived_at'))->toHaveCount(1)
-        ->and($tasks->whereNotNull('parent_id'))->toHaveCount(5);
+        ->and($tasks->whereNotNull('parent_id'))->toHaveCount(7);
 
     $flaky = $tasks->firstWhere('title', 'Fix flaky login test on CI');
     expect($flaky->activities()->pluck('event')->all())->toContain('completed', 'reopened');
@@ -38,7 +39,20 @@ test('demo data includes checklists, tags and dependencies', function () {
         ->and($uat->tags()->pluck('name')->all())->toBe(['customer-portal', 'release'])
         ->and($uat->blockedBy()->withoutGlobalScopes()->count())->toBe(2)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
-        ->and(DB::table('task_checklist_items')->count())->toBe(13);
+        ->and(DB::table('task_checklist_items')->count())->toBe(18);
+});
+
+test('demo data includes templates, a task from a template and a duplicate', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $fromTemplate = Task::withoutGlobalScopes()->where('title', 'Onboard Nadia Rahman (support engineer)')->first();
+    $copy = Task::withoutGlobalScopes()->where('title', 'Fix flaky checkout test on CI')->first();
+
+    expect(TaskTemplate::withoutGlobalScopes()->count())->toBe(2)
+        ->and($fromTemplate->origin_type)->toBe('template')
+        ->and($fromTemplate->children()->count())->toBe(2)
+        ->and($copy->origin_type)->toBe('duplicate')
+        ->and($copy->checklistItems()->count())->toBe(2);
 });
 
 test('demo logins see tasks according to the visibility rules', function () {
@@ -63,8 +77,8 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(DemoDataSeeder::class);
     $this->seed(TaskDemoSeeder::class);
 
-    expect(Task::withoutGlobalScopes()->count())->toBe(15)
-        ->and(DB::table('task_checklist_items')->count())->toBe(13)
+    expect(Task::withoutGlobalScopes()->count())->toBe(19)
+        ->and(DB::table('task_checklist_items')->count())->toBe(18)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
 });
