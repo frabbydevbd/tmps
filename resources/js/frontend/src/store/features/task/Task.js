@@ -119,6 +119,7 @@ export const useTaskStore = defineStore("TaskStore", {
     isQuickCreateOpen: false,
     quickCreateParent: null,
     draftTemplateName: null,
+    draftTemplateCompany: null,
     selectedIds: [],
     isDialogVisible: false,
     isLoading: false,
@@ -377,6 +378,7 @@ export const useTaskStore = defineStore("TaskStore", {
       Object.assign(this.form, defaults, { request_id: newRequestId() });
       this.knownEmployees = [];
       this.draftTemplateName = null;
+      this.draftTemplateCompany = null;
       this.isDialogVisible = true;
     },
 
@@ -387,13 +389,16 @@ export const useTaskStore = defineStore("TaskStore", {
       this.templateOptions = data.data;
     },
 
-    async createFromTemplate(template, companyId) {
-      const { data } = await api.get(`/task/task-template/${template.id}/draft`, {
-        company_id: companyId,
-      });
+    /**
+     * Open an editable draft from a template. A company template files the
+     * task under its company; a shared one follows the assignee or creator.
+     */
+    async createFromTemplate(template) {
+      const { data } = await api.get(`/task/task-template/${template.id}/draft`);
       const { template_name: templateName, ...draft } = data.data;
       this.create(draft);
       this.draftTemplateName = templateName;
+      this.draftTemplateCompany = template.company ?? null;
     },
 
     async duplicate(task, options) {

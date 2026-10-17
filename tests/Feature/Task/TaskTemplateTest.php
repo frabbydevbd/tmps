@@ -196,3 +196,14 @@ test('a task can be saved as a template with its checklist and subtasks', functi
         ->assertJsonPath('data.subtasks.0.title', 'Child step')
         ->assertJsonPath('data.subtasks.0.due_in_days', 3);
 });
+
+test('without a company the picker offers shared templates and those of the user companies', function () {
+    $own = TaskTemplate::factory()->create(['company_id' => $this->company->id]);
+    $shared = TaskTemplate::factory()->create();
+    TaskTemplate::factory()->create(['company_id' => Company::factory()->create()->id]);
+    scopeTemplateUser(['task.access', 'task.create']);
+
+    $ids = collect($this->getJson(route('task-template.active'))->assertOk()->json('data'))->pluck('id');
+
+    expect($ids->all())->toBe([$own->id, $shared->id]);
+});

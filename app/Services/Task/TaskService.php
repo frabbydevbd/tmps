@@ -5,6 +5,7 @@ namespace App\Services\Task;
 use App\Exceptions\ApiException;
 use App\Models\Employee\Employee;
 use App\Models\Organization\Branch;
+use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\Task\Task;
@@ -187,8 +188,32 @@ final class TaskService
                 'department' => $employee->department ? ['id' => $employee->department->id, 'name' => $employee->department->name] : null,
                 'team' => $employee->team ? ['id' => $employee->team->id, 'name' => $employee->team->name] : null,
             ] : null,
-            'needs_company' => ! $employee?->company_id,
+            'default_company' => ($companyId = $this->creatorCompanyId($user))
+                ? Company::select('id', 'name')->find($companyId)?->only(['id', 'name'])
+                : null,
+            'needs_company' => $this->creatorCompanyId($user) === null,
         ];
+    }
+
+    /**
+     * The creator's company: their employee's company, or the only company
+     * they can access when they have no employee record (e.g. a system admin).
+     * Null when it is genuinely ambiguous.
+     */
+    private function creatorCompanyId(User $user): ?int
+    {
+        $employeeCompanyId = $user->employee_id
+            ? Employee::withoutGlobalScopes()->whereKey($user->employee_id)->value('company_id')
+            : null;
+        if ($employeeCompanyId) {
+            return (int) $employeeCompanyId;
+        }
+
+        $companyIds = $user->check('all.company.access')
+            ? Company::where('is_active', true)->limit(2)->pluck('id')->all()
+            : getMyCompanyIds($user->id);
+
+        return count($companyIds) === 1 ? (int) $companyIds[0] : null;
     }
 
     /**
@@ -212,7 +237,7 @@ final class TaskService
         }
 
         $companyId = (! empty($data['assignee_id']) ? Employee::withoutGlobalScopes()->whereKey($data['assignee_id'])->value('company_id') : null)
-            ?? ($user->employee_id ? Employee::withoutGlobalScopes()->whereKey($user->employee_id)->value('company_id') : null);
+            ?? $this->creatorCompanyId($user);
 
         if (! $companyId) {
             throw ValidationException::withMessages(['company_id' => 'Choose a company for this task.']);

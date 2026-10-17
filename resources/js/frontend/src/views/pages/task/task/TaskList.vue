@@ -627,7 +627,7 @@ onMounted(() => {
     </VCard>
     <TaskForm />
     <TaskQuickCreate />
-    <TemplatePickerDialog v-model="isTemplatePickerOpen" :company-id="search.company_id" />
+    <TemplatePickerDialog v-model="isTemplatePickerOpen" />
   </div>
 </template>
 

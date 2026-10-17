@@ -14,8 +14,11 @@ const form = computed(() => taskStore.form);
 
 const commonStore = useCommonStore();
 const companies = computed(() => commonStore.getActiveCompanies);
+// A company template fixes the company; otherwise it comes from the assignee
+// or the creator, and is asked for only when that is ambiguous.
+const fixedCompany = computed(() => taskStore.draftTemplateCompany);
 const needsCompany = computed(
-  () => !form.value.assignee_id && (taskStore.createContext?.needs_company || form.value.company_id),
+  () => !fixedCompany.value && !form.value.assignee_id && taskStore.createContext?.needs_company,
 );
 
 const estimateHours = computed({
@@ -141,6 +144,17 @@ watch(
             </v-col>
           </v-row>
 
+          <VAlert
+            v-if="fixedCompany"
+            type="info"
+            variant="tonal"
+            density="compact"
+            icon="tabler-building"
+            class="mt-4"
+          >
+            This template belongs to <b>{{ fixedCompany.name }}</b>, so the task is filed there.
+            People from other companies in your scope can still be assigned.
+          </VAlert>
           <AppAutocomplete
             v-if="needsCompany"
             v-model="form.company_id"

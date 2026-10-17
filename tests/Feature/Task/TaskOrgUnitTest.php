@@ -214,3 +214,16 @@ test('existing tasks are backfilled with their own organization', function () {
 
     expect(unitsOf($task->id))->toBe([['source' => 'manual', 'employee_id' => null, 'company_id' => $this->acme->id, 'department_id' => $this->marketing->id]]);
 });
+
+test('a user without an employee record but with one company never has to choose', function () {
+    loginAs(['task.access', 'task.create', 'all.branch.access'], [], [$this->globex->id]);
+
+    $this->getJson(route('task.create-context'))
+        ->assertOk()
+        ->assertJsonPath('data.needs_company', false)
+        ->assertJsonPath('data.default_company.name', 'Globex');
+
+    $this->postJson(route('task.store'), ['title' => 'Admin task'])
+        ->assertCreated()
+        ->assertJsonPath('data.company_id', $this->globex->id);
+});

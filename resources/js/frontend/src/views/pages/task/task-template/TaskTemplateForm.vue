@@ -49,13 +49,15 @@ onMounted(() => commonStore.fetchActiveCompanies());
             <VCol cols="12" md="6">
               <AppAutocomplete
                 v-model="form.company_id"
-                label="Company"
-                placeholder="Shared with every company"
+                label="Available to"
+                placeholder="All companies (shared)"
                 clearable
                 :items="companies"
                 item-title="name"
                 item-value="id"
-                hint="Shared templates need access to all companies."
+                :hint="form.company_id
+                  ? 'Only this company can use it; its tasks are filed under this company.'
+                  : 'Everyone can use it; tasks follow the assignee or creator. Needs access to all companies.'"
                 persistent-hint
                 :error-messages="form.errors.get('company_id')"
               />

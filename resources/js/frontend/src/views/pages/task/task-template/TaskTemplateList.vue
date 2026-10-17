@@ -90,7 +90,7 @@ onMounted(() => {
             <th>Template</th>
             <th>Creates</th>
             <th>Includes</th>
-            <th>Company</th>
+            <th>Available to</th>
             <th class="text-center">Active</th>
             <th v-if="templatePermission?.edit || templatePermission?.delete" class="text-end">Actions</th>
           </tr>

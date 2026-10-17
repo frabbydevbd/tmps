@@ -35,8 +35,11 @@ const whereItGoes = computed(() => {
   if (own) {
     return `Filed under your unit: ${[own.department?.name, own.team?.name, own.company?.name].filter(Boolean).join(" · ")}`;
   }
+  if (context.value?.default_company) {
+    return `Filed under ${context.value.default_company.name}`;
+  }
 
-  return "Choose a company, or pick an assignee";
+  return "Pick an assignee, or choose which company this is for";
 });
 
 const close = () => {
