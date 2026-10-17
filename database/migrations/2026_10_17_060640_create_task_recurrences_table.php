@@ -39,7 +39,8 @@ return new class extends Migration
             $table->timestamps();
 
             $table->unique('source_task_id');
-            $table->index(['is_active', 'generate_when', 'next_occurrence_date']);
+            // Named explicitly: the generated name exceeds MySQL's 64-character limit.
+            $table->index(['is_active', 'generate_when', 'next_occurrence_date'], 'task_recurrences_due_lookup_index');
         });
 
         Schema::table('tasks', function (Blueprint $table) {
