@@ -1,0 +1,219 @@
+<script setup>
+import { TASK_PRIORITIES, priorityColor, useTaskStore } from "@/store/features/task/Task.js";
+import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
+import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
+import { avatarColor, dueHint, formatDate, formatEstimate, initials } from "@/views/pages/task/task/taskDisplay.js";
+
+const props = defineProps({
+  task: { type: Object, required: true },
+  editable: { type: Boolean, default: false },
+});
+
+const taskStore = useTaskStore();
+const due = computed(() => dueHint(props.task));
+const people = computed(() => [props.task.assignee, ...(props.task.members ?? []), ...(props.task.followers ?? [])].filter(Boolean));
+
+const SOURCE_LABELS = { assignee: "Assignee", member: "Supporting member", creator: "Creator", manual: "Filed under" };
+
+const save = (changes) => taskStore.patchTask(props.task, changes).catch(() => {});
+
+const saveEstimate = (hours, resolve, reject) => {
+  const minutes = hours === null ? null : Math.round(Number(hours) * 60);
+  if (minutes !== null && (!Number.isFinite(minutes) || minutes < 1)) {
+    errorAlert("Enter the estimate in hours, e.g. 1.5");
+    reject();
+
+    return;
+  }
+  taskStore.patchTask(props.task, { estimate_minutes: minutes }).then(resolve, reject);
+};
+
+const unitLabel = (unit) =>
+  [unit.department?.name, unit.team?.name, unit.branch?.name].filter(Boolean).join(" · ") || "Whole company";
+
+watch(
+  () => props.task.company_id,
+  (companyId) => taskStore.fetchTagOptions(companyId),
+  { immediate: true },
+);
+</script>
+
+<template>
+  <VCard>
+    <VCardItem>
+      <VCardTitle>Details</VCardTitle>
+    </VCardItem>
+    <VCardText class="details">
+      <div class="details__label">Assignee</div>
+      <div>
+        <EmployeePicker
+          v-if="props.editable"
+          :model-value="props.task.assignee_id"
+          :known="people"
+          placeholder="Unassigned"
+          density="compact"
+          @update:model-value="save({ assignee_id: $event })"
+        />
+        <div v-else-if="props.task.assignee" class="d-flex align-center gap-2">
+          <VAvatar :color="avatarColor(props.task.assignee.id)" variant="tonal" size="28">
+            <span class="text-caption">{{ initials(props.task.assignee.name) }}</span>
+          </VAvatar>
+          {{ props.task.assignee.name }}
+        </div>
+        <span v-else class="text-disabled">Unassigned</span>
+      </div>
+
+      <div class="details__label">Members</div>
+      <div>
+        <EmployeePicker
+          v-if="props.editable"
+          :model-value="(props.task.members ?? []).map((m) => m.id)"
+          multiple
+          :known="people"
+          :exclude-ids="props.task.assignee_id ? [props.task.assignee_id] : []"
+          placeholder="Add people who help"
+          density="compact"
+          @update:model-value="save({ member_ids: $event })"
+        />
+        <span v-else-if="!props.task.members?.length" class="text-disabled">None</span>
+        <VChip v-for="member in props.editable ? [] : props.task.members" :key="member.id" size="small" class="me-1 mb-1">
+          {{ member.name }}
+        </VChip>
+      </div>
+
+      <div class="details__label">Followers</div>
+      <div>
+        <EmployeePicker
+          v-if="props.editable"
+          :model-value="(props.task.followers ?? []).map((f) => f.id)"
+          multiple
+          :known="people"
+          placeholder="Keep people informed"
+          density="compact"
+          @update:model-value="save({ follower_ids: $event })"
+        />
+        <span v-else-if="!props.task.followers?.length" class="text-disabled">None</span>
+        <VChip v-for="follower in props.editable ? [] : props.task.followers" :key="follower.id" size="small" variant="outlined" class="me-1 mb-1">
+          {{ follower.name }}
+        </VChip>
+      </div>
+
+      <div class="details__label">Priority</div>
+      <div>
+        <VMenu :disabled="!props.editable">
+          <template #activator="{ props: menuProps }">
+            <VChip v-bind="menuProps" :color="priorityColor(props.task.priority?.value)" variant="tonal" prepend-icon="tabler-flag">
+              {{ props.task.priority?.label }}
+              <VIcon v-if="props.editable" icon="tabler-chevron-down" size="14" end />
+            </VChip>
+          </template>
+          <VList density="compact">
+            <VListItem v-for="priority in TASK_PRIORITIES" :key="priority.value" @click="save({ priority: priority.value })">
+              <template #prepend>
+                <VIcon icon="tabler-flag" :color="priority.color" size="18" class="me-2" />
+              </template>
+              <VListItemTitle>{{ priority.title }}</VListItemTitle>
+            </VListItem>
+          </VList>
+        </VMenu>
+      </div>
+
+      <div class="details__label">Start date</div>
+      <div>
+        <AppDateTimePicker
+          v-if="props.editable"
+          :model-value="props.task.start_date"
+          density="compact"
+          placeholder="None"
+          clearable
+          :config="{ dateFormat: 'Y-m-d' }"
+          @update:model-value="($event || null) !== props.task.start_date && save({ start_date: $event || null })"
+        />
+        <span v-else>{{ formatDate(props.task.start_date) }}</span>
+      </div>
+
+      <div class="details__label">Due date</div>
+      <div>
+        <AppDateTimePicker
+          v-if="props.editable"
+          :model-value="props.task.due_date"
+          density="compact"
+          placeholder="None"
+          clearable
+          :config="{ dateFormat: 'Y-m-d', minDate: props.task.start_date }"
+          @update:model-value="($event || null) !== props.task.due_date && save({ due_date: $event || null })"
+        />
+        <span v-else>{{ formatDate(props.task.due_date) }}</span>
+        <div v-if="due" class="text-caption" :class="`text-${due.color}`">{{ due.text }}</div>
+      </div>
+
+      <div class="details__label">Estimate</div>
+      <div>
+        <InlineEditText
+          :model-value="props.task.estimate_minutes ? +(props.task.estimate_minutes / 60).toFixed(2) : null"
+          :editable="props.editable"
+          type="number"
+          placeholder="Add hours"
+          @save="saveEstimate"
+        >
+          <template #default="{ value }">
+            <span v-if="value">{{ formatEstimate(props.task.estimate_minutes) }}</span>
+            <span v-else class="text-disabled">{{ props.editable ? "Add hours" : "—" }}</span>
+          </template>
+        </InlineEditText>
+      </div>
+
+      <div class="details__label">Tags</div>
+      <div>
+        <AppCombobox
+          v-if="props.editable"
+          :model-value="(props.task.tags ?? []).map((tag) => tag.name)"
+          multiple
+          chips
+          closable-chips
+          density="compact"
+          placeholder="Add tags"
+          :items="taskStore.tagOptions.map((tag) => tag.name)"
+          @update:model-value="save({ tags: $event })"
+        />
+        <span v-else-if="!props.task.tags?.length" class="text-disabled">None</span>
+        <VChip v-for="tag in props.editable ? [] : props.task.tags" :key="tag.id" size="small" :color="tag.color" variant="tonal" class="me-1">
+          {{ tag.name }}
+        </VChip>
+      </div>
+
+      <div class="details__label">Organization</div>
+      <div>
+        <div v-for="unit in props.task.org_units" :key="unit.id" class="mb-2">
+          <div class="d-flex align-center gap-1 text-body-2">
+            <VIcon icon="tabler-building" size="14" class="text-medium-emphasis" />
+            <span class="font-weight-medium">{{ unit.company?.name }}</span>
+          </div>
+          <div class="text-caption text-medium-emphasis ps-5">
+            {{ unitLabel(unit) }}
+            <template v-if="unit.employee"> · via {{ unit.employee.name }} ({{ SOURCE_LABELS[unit.source]?.toLowerCase() }})</template>
+          </div>
+        </div>
+        <div class="text-caption text-disabled">Set automatically from the people on this task.</div>
+      </div>
+
+      <div class="details__label">Reporter</div>
+      <div>{{ props.task.createdBy?.name ?? "System" }}</div>
+    </VCardText>
+  </VCard>
+</template>
+
+<style scoped>
+.details {
+  display: grid;
+  align-items: start;
+  gap: 14px 12px;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+}
+
+.details__label {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-size: 0.8125rem;
+  padding-block-start: 8px;
+}
+</style>

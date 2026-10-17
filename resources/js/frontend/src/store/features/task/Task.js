@@ -7,6 +7,11 @@ const api = new ApiCrud({
   paginate: 25,
   search_data: "",
   company_id: null,
+  branch_id: null,
+  department_id: null,
+  team_id: null,
+  unassigned: null,
+  tree_roots: null,
   involvement: null,
   task_status_id: null,
   priority: null,
@@ -42,9 +47,6 @@ const emptyForm = {
   description: null,
   acceptance_criteria: null,
   company_id: null,
-  branch_id: null,
-  department_id: null,
-  team_id: null,
   parent_id: null,
   priority: 2,
   assignee_id: null,
@@ -69,10 +71,6 @@ const toForm = (task) => ({
   title: task.title,
   description: task.description ?? null,
   acceptance_criteria: task.acceptance_criteria ?? null,
-  company_id: task.company_id,
-  branch_id: task.branch_id,
-  department_id: task.department_id,
-  team_id: task.team_id,
   parent_id: task.parent_id,
   priority: task.priority?.value ?? 2,
   assignee_id: task.assignee_id,
@@ -114,7 +112,6 @@ const request = async (url, options = {}) => {
 export const useTaskStore = defineStore("TaskStore", {
   state: () => ({
     tasks: {},
-    summary: null,
     task: null,
     activities: { data: [], meta: null },
     assignableEmployees: [],
@@ -122,8 +119,15 @@ export const useTaskStore = defineStore("TaskStore", {
     parentOptions: [],
     tagOptions: [],
     templateOptions: [],
+    createContext: null,
+    isQuickCreateOpen: false,
+    quickCreateParent: null,
     draftTemplateName: null,
+    draftTemplateCompany: null,
     selectedIds: [],
+    // Tree view: subtasks loaded per expanded parent id.
+    children: {},
+    expandedIds: [],
     isDialogVisible: false,
     isLoading: false,
     isTaskLoading: false,
@@ -134,6 +138,18 @@ export const useTaskStore = defineStore("TaskStore", {
   getters: {
     dialog: (state) => state.isDialogVisible,
     getTasks: (state) => state.tasks,
+    isTreeView: (state) => {
+      const narrowing = [
+        "search_data", "task_status_id", "priority", "category", "overdue", "due_from", "due_to",
+        "completed_from", "tag", "blocked", "unassigned", "involvement", "branch_id", "department_id", "team_id",
+      ];
+
+      return !narrowing.some((key) => {
+        const value = state.search[key];
+
+        return Array.isArray(value) ? value.length : value !== null && value !== undefined && value !== "";
+      });
+    },
     employeeOptions: (state) => {
       const options = new Map();
       [...state.knownEmployees, ...state.assignableEmployees].forEach(
@@ -147,23 +163,18 @@ export const useTaskStore = defineStore("TaskStore", {
   actions: {
     async get(isMethod) {
       this.isLoading = true;
-      this.fetchSummary();
+      // Show the task tree only when nothing narrows the list; filters show a flat result.
+      this.search.tree_roots = this.isTreeView ? 1 : null;
       api
         .all("/task/task", this.tasks, isMethod)
         .then(({ data }) => {
           this.tasks = data;
+          // Keep expanded parts of the tree in sync with the reloaded roots.
+          this.expandedIds.forEach((id) => this.fetchChildren(id));
         })
         .finally(() => {
           this.isLoading = false;
         });
-    },
-
-    async fetchSummary() {
-      const { data } = await api.get("/task/summary", {
-        company_id: this.search.company_id,
-        involvement: this.search.involvement,
-      });
-      this.summary = data.data;
     },
 
     resetFilters() {
@@ -260,6 +271,155 @@ export const useTaskStore = defineStore("TaskStore", {
       await this.refreshTask();
     },
 
+    // Quick create & inline edits --------------------------------------------
+    async fetchCreateContext() {
+      if (this.createContext) return this.createContext;
+      const { data } = await api.show("/task/create-context");
+      this.createContext = data.data;
+
+      return this.createContext;
+    },
+
+    openQuickCreate(parent = null) {
+      this.quickCreateParent = parent;
+      this.isQuickCreateOpen = true;
+    },
+
+    /**
+     * Create from the quick form; subtasks go through the parent so that
+     * whoever manages the parent may add them.
+     */
+    async quickCreate(payload, parent = null) {
+      const response = await $api(parent ? `/task/task/${parent.id}/subtasks` : "/task/task", {
+        method: "POST",
+        body: { ...payload, request_id: newRequestId() },
+      });
+      if (this.tasks?.data) this.get();
+      if (parent && this.task?.id === parent.id) this.refreshTask();
+
+      return response.data;
+    },
+
+    /**
+     * Save one or a few fields of the open task. A conflict reloads the task
+     * so the user sees the latest version instead of overwriting it.
+     */
+    async patchTask(task, changes) {
+      try {
+        const response = await $api(`/task/task/${task.id}`, {
+          method: "PATCH",
+          body: { ...changes, lock_version: task.lock_version },
+        });
+        this.task = response.data;
+        this.fetchActivities(task.id);
+
+        return response.data;
+      } catch (error) {
+        if (error.status === 409) {
+          errorAlert("Someone else changed this task. The latest version is shown now.", "Task updated elsewhere");
+          await this.refreshTask();
+        } else {
+          const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
+          errorAlert(firstError ?? error.data?.message ?? "Could not save the change.");
+        }
+        throw error;
+      }
+    },
+
+    // List rows -----------------------------------------------------------------
+    async toggleChildren(task) {
+      if (this.expandedIds.includes(task.id)) {
+        this.expandedIds = this.expandedIds.filter((id) => id !== task.id);
+
+        return;
+      }
+      this.expandedIds = [...this.expandedIds, task.id];
+      await this.fetchChildren(task.id);
+    },
+
+    async fetchChildren(parentId) {
+      const { data } = await api.get("/task/task", {
+        parent_id: parentId,
+        archived: this.search.archived,
+        paginate: 100,
+        sort_by: "id",
+        sort_direction: "asc",
+      });
+      this.children = { ...this.children, [parentId]: data.data };
+    },
+
+    /** Put a fresh copy of a task wherever it is shown in the list. */
+    replaceRow(task) {
+      const swap = (rows) => rows?.map((row) => (row.id === task.id ? { ...row, ...task } : row));
+      if (this.tasks?.data) this.tasks = { ...this.tasks, data: swap(this.tasks.data) };
+      Object.keys(this.children).forEach((parentId) => {
+        this.children[parentId] = swap(this.children[parentId]);
+      });
+    },
+
+    /** Inline edit from the list; a conflict reloads the list. */
+    async patchRow(task, changes) {
+      try {
+        const response = await $api(`/task/task/${task.id}`, {
+          method: "PATCH",
+          body: { ...changes, lock_version: task.lock_version },
+        });
+        this.replaceRow(response.data);
+      } catch (error) {
+        const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
+        errorAlert(error.status === 409 ? "Someone else changed this task. The list was refreshed." : firstError ?? error.data?.message ?? "Could not save the change.");
+        if (error.status === 409) this.get();
+      }
+    },
+
+    async quickAdd(title, assigneeId) {
+      const task = await this.quickCreate({ title, assignee_id: assigneeId });
+      succesAlert(`${task.code} created.`);
+
+      return task;
+    },
+
+    // Recurrence -------------------------------------------------------------
+    async previewRecurrence(task, rule) {
+      const response = await $api(`/task/task/${task.id}/recurrence/preview`, {
+        method: "POST",
+        body: rule,
+      });
+
+      return response.data;
+    },
+
+    async saveRecurrence(task, rule) {
+      const response = await request(`/task/task/${task.id}/recurrence`, {
+        method: "PUT",
+        body: rule,
+      });
+      succesAlert(response.message);
+      this.task = response.data;
+      this.fetchActivities(task.id);
+    },
+
+    async stopRecurrence(task) {
+      const result = await Swal.fire({
+        title: "Stop repeating?",
+        text: "No new occurrences will be created. Existing ones are kept.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Stop</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+      });
+      if (!result.isConfirmed) return;
+
+      const response = await request(`/task/task/${task.id}/recurrence`, {
+        method: "DELETE",
+      });
+      succesAlert(response.message);
+      this.task = response.data;
+      this.fetchActivities(task.id);
+    },
+
     // Dependencies -----------------------------------------------------------
     async addBlocker(task, dependsOnId) {
       const response = await request(`/task/task/${task.id}/dependencies`, {
@@ -285,6 +445,7 @@ export const useTaskStore = defineStore("TaskStore", {
       Object.assign(this.form, defaults, { request_id: newRequestId() });
       this.knownEmployees = [];
       this.draftTemplateName = null;
+      this.draftTemplateCompany = null;
       this.isDialogVisible = true;
     },
 
@@ -295,13 +456,16 @@ export const useTaskStore = defineStore("TaskStore", {
       this.templateOptions = data.data;
     },
 
-    async createFromTemplate(template, companyId) {
-      const { data } = await api.get(`/task/task-template/${template.id}/draft`, {
-        company_id: companyId,
-      });
+    /**
+     * Open an editable draft from a template. A company template files the
+     * task under its company; a shared one follows the assignee or creator.
+     */
+    async createFromTemplate(template) {
+      const { data } = await api.get(`/task/task-template/${template.id}/draft`);
       const { template_name: templateName, ...draft } = data.data;
       this.create(draft);
       this.draftTemplateName = templateName;
+      this.draftTemplateCompany = template.company ?? null;
     },
 
     async duplicate(task, options) {
@@ -411,9 +575,11 @@ export const useTaskStore = defineStore("TaskStore", {
         body,
       });
       succesAlert(response.message);
-      this.task = response.data;
-      this.fetchActivities(task.id);
-      this.get();
+      if (this.task?.id === task.id) {
+        this.task = response.data;
+        this.fetchActivities(task.id);
+      }
+      this.replaceRow(response.data);
     },
 
     async archive(task) {

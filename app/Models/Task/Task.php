@@ -8,7 +8,6 @@ use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\User;
-use App\Traits\CompanyBranchAccessScope;
 use App\Traits\TracksUserActions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -20,7 +19,7 @@ use Illuminate\Support\Collection;
 
 class Task extends Model
 {
-    use CompanyBranchAccessScope, HasFactory, TracksUserActions;
+    use HasFactory, TracksUserActions;
 
     public const PRIORITY_LOW = 1;
 
@@ -40,6 +39,8 @@ class Task extends Model
     public const ORIGIN_MANUAL = 'manual';
 
     public const ORIGIN_DUPLICATE = 'duplicate';
+
+    public const ORIGIN_RECURRENCE = 'recurrence';
 
     /**
      * Maximum depth of nested subtasks, counting the root task as level one.
@@ -70,6 +71,13 @@ class Task extends Model
      */
     public ?int $skippedPeople = null;
 
+    /**
+     * Recent occurrences of this task's series that the user can see.
+     *
+     * @var Collection<int, Task>|null
+     */
+    public ?Collection $seriesOccurrences = null;
+
     protected function casts(): array
     {
         return [
@@ -85,6 +93,8 @@ class Task extends Model
             'start_date' => 'date',
             'due_date' => 'date',
             'completed_at' => 'datetime',
+            'recurrence_id' => 'integer',
+            'occurrence_date' => 'date',
             'archived_at' => 'datetime',
         ];
     }
@@ -186,6 +196,16 @@ class Task extends Model
             ->orderBy('name');
     }
 
+    public function recurrence(): BelongsTo
+    {
+        return $this->belongsTo(TaskRecurrence::class, 'recurrence_id');
+    }
+
+    public function orgUnits(): HasMany
+    {
+        return $this->hasMany(TaskOrgUnit::class);
+    }
+
     public function activities(): HasMany
     {
         return $this->hasMany(TaskActivity::class);
@@ -249,17 +269,15 @@ class Task extends Model
     }
 
     /**
-     * Tasks the user may see: everything in their company/branch scope with
-     * all.task.access, otherwise tasks they created, are assigned to, support or
-     * follow, plus tasks of departments and teams they supervise.
+     * Tasks the user may see:
+     * - tasks they created, are assigned to, support or follow (in any company);
+     * - tasks with an organization unit in a department or team they supervise;
+     * - with all.task.access, tasks with an organization unit inside their
+     *   company/branch scope.
      */
     public function scopeAccessible(Builder $query, ?User $user = null): void
     {
         $user = $user ?? auth('api')->user();
-        if ($user->check('all.task.access')) {
-            return;
-        }
-
         $employeeId = $user->employee_id;
         $departmentIds = $employeeId ? getMyDepartmentIds($employeeId) : [];
         $teamIds = $employeeId ? getMyTeamIds($employeeId) : [];
@@ -277,34 +295,86 @@ class Task extends Model
                         ->where('task_followers.employee_id', $employeeId));
             }
 
-            if ($departmentIds) {
-                $q->orWhereIn('tasks.department_id', $departmentIds);
+            if ($departmentIds || $teamIds) {
+                $q->orWhereExists(fn ($sub) => self::unitsOfTask($sub)->where(function ($units) use ($departmentIds, $teamIds) {
+                    $units->whereIn('task_org_units.department_id', $departmentIds ?: [0])
+                        ->orWhereIn('task_org_units.team_id', $teamIds ?: [0]);
+                }));
             }
 
-            if ($teamIds) {
-                $q->orWhereIn('tasks.team_id', $teamIds);
+            if ($user->check('all.task.access')) {
+                $q->orWhereExists(fn ($sub) => self::withinOrgScope(self::unitsOfTask($sub), $user));
             }
         });
     }
 
     /**
-     * Managers may edit, assign, archive and restore: all.task.access holders,
-     * the creator, the primary assignee, and department/team superiors.
+     * Managers may edit, assign, archive and restore: the creator, the primary
+     * assignee, supervisors of one of the task's departments or teams, and
+     * all.task.access holders whose organization scope covers the task.
      */
     public function isManageableBy(User $user): bool
     {
-        if ($user->check('all.task.access') || $this->created_by === $user->id) {
+        if ($this->created_by === $user->id) {
             return true;
         }
 
         $employeeId = $user->employee_id;
-        if (! $employeeId) {
+        if ($employeeId && $this->assignee_id === $employeeId) {
+            return true;
+        }
+
+        // Uses the loaded units when a list already eager-loaded them.
+        $units = $this->relationLoaded('orgUnits') ? $this->orgUnits : $this->orgUnits()->get();
+
+        if ($employeeId) {
+            $departmentIds = getMyDepartmentIds($employeeId);
+            $teamIds = getMyTeamIds($employeeId);
+            $supervises = $units->contains(fn (TaskOrgUnit $unit) => in_array($unit->department_id, $departmentIds)
+                || in_array($unit->team_id, $teamIds));
+            if ($supervises) {
+                return true;
+            }
+        }
+
+        if (! $user->check('all.task.access')) {
             return false;
         }
 
-        return $this->assignee_id === $employeeId
-            || ($this->department_id && in_array($this->department_id, getMyDepartmentIds($employeeId)))
-            || ($this->team_id && in_array($this->team_id, getMyTeamIds($employeeId)));
+        $allCompanies = $user->check('all.company.access');
+        $allBranches = $user->check('all.branch.access');
+        $companyIds = $allCompanies ? [] : getMyCompanyIds($user->id);
+        $branchIds = $allBranches ? [] : getMyBranchIds($user->id);
+
+        return $units->contains(fn (TaskOrgUnit $unit) => ($allCompanies || in_array($unit->company_id, $companyIds))
+            && ($allBranches || $unit->branch_id === null || in_array($unit->branch_id, $branchIds)));
+    }
+
+    /**
+     * @param  \Illuminate\Database\Query\Builder  $query
+     */
+    private static function unitsOfTask($query)
+    {
+        return $query->selectRaw('1')->from('task_org_units')->whereColumn('task_org_units.task_id', 'tasks.id');
+    }
+
+    /**
+     * Limit task_org_units rows to the user's company and branch scope.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $units
+     */
+    public static function withinOrgScope($units, User $user)
+    {
+        if (! $user->check('all.company.access')) {
+            $units->whereIn('task_org_units.company_id', getMyCompanyIds($user->id) ?: [0]);
+        }
+
+        if (! $user->check('all.branch.access')) {
+            $units->where(fn ($q) => $q->whereNull('task_org_units.branch_id')
+                ->orWhereIn('task_org_units.branch_id', getMyBranchIds($user->id) ?: [0]));
+        }
+
+        return $units;
     }
 
     /**
@@ -326,9 +396,16 @@ class Task extends Model
                 });
             }
 
-            foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'task_status_id', 'priority', 'assignee_id', 'parent_id'] as $column) {
+            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id'] as $column) {
                 if (! empty($data[$column])) {
                     $q->whereIn("tasks.{$column}", (array) $data[$column]);
+                }
+            }
+
+            // A task matches an organization filter when any of its units does.
+            foreach (['company_id', 'branch_id', 'department_id', 'team_id'] as $column) {
+                if (! empty($data[$column])) {
+                    $q->whereExists(fn ($sub) => self::unitsOfTask($sub)->whereIn("task_org_units.{$column}", (array) $data[$column]));
                 }
             }
 
@@ -357,6 +434,17 @@ class Task extends Model
 
             if (! empty($data['blocked'])) {
                 $q->whereHas('blockedBy', fn (Builder $sq) => $sq->withoutGlobalScopes()->open());
+            }
+
+            if (! empty($data['unassigned'])) {
+                $q->whereNull('tasks.assignee_id');
+            }
+
+            // Tree view: top-level tasks plus subtasks whose parent the user
+            // cannot see, so that no visible task is hidden under a parent.
+            if (! empty($data['tree_roots']) && ($viewer = auth('api')->user())) {
+                $q->where(fn (Builder $sq) => $sq->whereNull('tasks.parent_id')
+                    ->orWhereNotIn('tasks.parent_id', self::query()->accessible($viewer)->select('tasks.id')));
             }
 
             if (! empty($data['root_only'])) {

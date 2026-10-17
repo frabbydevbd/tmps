@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Task\TaskBulkRequest;
 use App\Http\Requests\Task\TaskRequest;
 use App\Http\Requests\Task\TaskTransitionRequest;
-use App\Http\Resources\Employee\Employee\EmployeeResource;
 use App\Http\Resources\Task\TaskActivityResource;
 use App\Http\Resources\Task\TaskResource;
 use App\Models\Task\Task;
@@ -15,6 +14,7 @@ use App\Services\Task\TaskService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\ResourceCollection;
+use Illuminate\Validation\Rule;
 
 class TaskController extends Controller
 {
@@ -159,14 +159,43 @@ class TaskController extends Controller
         return successResponse($this->service->getAllActiveTag($filters));
     }
 
-    public function assignableEmployees(Request $request): ResourceCollection|JsonResponse
+    public function assignableEmployees(Request $request): JsonResponse
     {
         $filters = $request->validate([
             'company_id' => 'nullable|integer',
             'search_data' => 'nullable|string|max:255',
         ]);
-        $data = $this->service->getAssignableEmployees($filters);
 
-        return EmployeeResource::collection($data);
+        $employees = $this->service->getAssignableEmployees($filters)->map(fn ($employee) => [
+            'id' => $employee->id,
+            'name' => $employee->name,
+            'code' => $employee->code,
+            'image' => $employee->image ? asset($employee->image) : null,
+            'company' => $employee->company?->only(['id', 'name']),
+            'department' => $employee->department?->only(['id', 'name']),
+            'team' => $employee->team?->only(['id', 'name']),
+        ]);
+
+        return response()->json(['data' => $employees]);
+    }
+
+    public function createContext(): JsonResponse
+    {
+        return successResponse($this->service->createContext());
+    }
+
+    public function storeSubtask(Request $request, Task $task): JsonResponse
+    {
+        $data = $request->validate([
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string|max:20000',
+            'priority' => ['nullable', 'integer', Rule::in(array_keys(Task::PRIORITIES))],
+            'assignee_id' => 'nullable|integer|exists:employees,id',
+            'due_date' => 'nullable|date_format:Y-m-d',
+            'estimate_minutes' => 'nullable|integer|min:1|max:100000',
+            'request_id' => 'nullable|string|max:64',
+        ]);
+
+        return successResponse(new TaskResource($this->service->createSubtask($task, $data)), 'Subtask created.', 201);
     }
 }

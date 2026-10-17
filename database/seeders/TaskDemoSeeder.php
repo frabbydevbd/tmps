@@ -16,6 +16,7 @@ use App\Models\Task\TaskTemplate;
 use App\Models\User;
 use App\Services\Task\TaskChecklistService;
 use App\Services\Task\TaskDependencyService;
+use App\Services\Task\TaskRecurrenceService;
 use App\Services\Task\TaskService;
 use App\Services\Task\TaskTemplateService;
 use Carbon\CarbonImmutable;
@@ -72,8 +73,11 @@ class TaskDemoSeeder extends Seeder
 
         DB::transaction(fn () => $this->addChecklistsTagsAndDependencies($admin));
         DB::transaction(fn () => $this->addTemplatesAndCopies($admin));
+        DB::transaction(fn () => $this->addRecurringSeries($admin));
+        DB::transaction(fn () => $this->addCrossTeamWork());
 
         Carbon::setTestNow();
+        CarbonImmutable::setTestNow();
         $this->command?->info('Task demo data ready. Demo logins (password '.self::DEMO_PASSWORD.'):');
         $this->command?->line('  demo.manager@tmps.test — Engineering head, sees Engineering tasks and his own');
         $this->command?->line('  demo.member@tmps.test  — Developer, sees only tasks he is involved in');
@@ -513,6 +517,114 @@ class TaskDemoSeeder extends Seeder
         );
     }
 
+    /**
+     * Increment 1.5 walk-through data: a weekly report on schedule with past
+     * occurrences, and a monthly rotation created on completion.
+     */
+    private function addRecurringSeries(User $admin): void
+    {
+        $company = Company::where('name', self::COMPANY_NAME)->firstOrFail();
+        if (Task::withoutGlobalScopes()->where('company_id', $company->id)->where('title', 'Publish weekly engineering status report')->exists()) {
+            $this->command?->info('Recurring task demo data already exists.');
+
+            return;
+        }
+
+        $recurrences = app(TaskRecurrenceService::class);
+        $manager = User::where('email', 'demo.manager@tmps.test')->firstOrFail();
+        $engineering = Department::where('company_id', $company->id)->where('name', 'Engineering')->firstOrFail();
+        $rahim = Employee::where('code', 'DEMO-RAHIM')->firstOrFail();
+        $karim = Employee::where('code', 'DEMO-KARIM')->firstOrFail();
+        $firstMonday = $this->today->startOfWeek()->subWeeks(3);
+        $daysAgo = fn (CarbonImmutable $date) => (int) $date->diffInDays($this->today);
+
+        $this->actAs($manager, $daysAgo($firstMonday));
+        $report = $this->tasks->storeTask([
+            'company_id' => $company->id,
+            'branch_id' => $engineering->branch_id,
+            'department_id' => $engineering->id,
+            'title' => 'Publish weekly engineering status report',
+            'description' => 'Summarise progress, risks and next week\'s focus for leadership.',
+            'priority' => Task::PRIORITY_MEDIUM,
+            'assignee_id' => $rahim->id,
+            'start_date' => $firstMonday->toDateString(),
+            'due_date' => $firstMonday->addDay()->toDateString(),
+            'estimate_minutes' => 90,
+            'tags' => ['reporting'],
+            'checklist' => ['Collect team updates', 'Update the risk list', 'Send to leadership'],
+        ]);
+        $recurrences->setRecurrence($report, [
+            'frequency' => 'weekly', 'interval' => 1, 'weekdays' => [1], 'timezone' => 'Asia/Dhaka',
+            'end_type' => 'never', 'generate_when' => 'schedule', 'lead_days' => 0,
+        ]);
+
+        foreach ([0, 1, 2, 3] as $week) {
+            $monday = $firstMonday->addWeeks($week);
+            $this->actAs($manager, $daysAgo($monday));
+            $recurrences->generateDue();
+            if ($week < 3) {
+                $occurrence = Task::withoutGlobalScopes()->where('recurrence_id', $report->refresh()->recurrence_id)->whereDate('occurrence_date', $monday)->first();
+                $occurrence->checklistItems()->update(['is_completed' => true, 'completed_at' => now(), 'completed_by' => $manager->id]);
+                $this->actAs($manager, $daysAgo($monday->addDay()));
+                $this->transition($occurrence, 'done');
+            }
+        }
+
+        $this->actAs($manager, 10);
+        $rotation = $this->tasks->storeTask([
+            'company_id' => $company->id,
+            'branch_id' => $engineering->branch_id,
+            'department_id' => $engineering->id,
+            'title' => 'Rotate the on-call schedule',
+            'priority' => Task::PRIORITY_HIGH,
+            'assignee_id' => $karim->id,
+            'start_date' => $this->day(-10),
+            'due_date' => $this->day(-8),
+            'tags' => ['ops'],
+        ]);
+        $recurrences->setRecurrence($rotation, [
+            'frequency' => 'monthly', 'interval' => 1, 'month_day' => (int) $this->today->subDays(10)->day, 'timezone' => 'Asia/Dhaka',
+            'end_type' => 'count', 'max_occurrences' => 12, 'generate_when' => 'completion',
+        ]);
+    }
+
+    /**
+     * Quick-create walk-through data: a task whose people come from two
+     * departments (so it has two organization units) and a subtask the
+     * assignee added under their own task.
+     */
+    private function addCrossTeamWork(): void
+    {
+        $company = Company::where('name', self::COMPANY_NAME)->firstOrFail();
+        if (Task::withoutGlobalScopes()->where('company_id', $company->id)->where('title', 'Announce the customer portal launch')->exists()) {
+            $this->command?->info('Cross-team demo data already exists.');
+
+            return;
+        }
+
+        $manager = User::where('email', 'demo.manager@tmps.test')->firstOrFail();
+        $member = User::where('email', 'demo.member@tmps.test')->firstOrFail();
+        $person = fn (string $key) => Employee::where('code', 'DEMO-'.strtoupper($key))->firstOrFail();
+
+        $this->actAs($manager, 2);
+        $this->tasks->storeTask([
+            'title' => 'Announce the customer portal launch',
+            'description' => 'Release notes, status page post and an email to key customers.',
+            'priority' => Task::PRIORITY_HIGH,
+            'assignee_id' => $person('nusrat')->id,
+            'member_ids' => [$person('tanvir')->id],
+            'due_date' => $this->day(6),
+        ]);
+
+        $this->actAs($member, 1);
+        $parent = Task::withoutGlobalScopes()->where('company_id', $company->id)->where('title', 'Fix flaky checkout test on CI')->firstOrFail();
+        $this->tasks->createSubtask($parent, [
+            'title' => 'Quarantine the flaky test until it is fixed',
+            'assignee_id' => $person('farhana')->id,
+            'due_date' => $this->day(1),
+        ]);
+    }
+
     private function subtask(Task $parent, string $title, Employee $assignee, int $startDay, int $dueDay, int $priority, int $estimate): Task
     {
         return $this->tasks->storeTask([
@@ -549,7 +661,9 @@ class TaskDemoSeeder extends Seeder
     private function actAs(User $user, int $daysAgo): void
     {
         auth('api')->setUser($user);
-        Carbon::setTestNow($this->today->subDays($daysAgo)->setTime(9 + ($daysAgo % 8), 15 + $daysAgo));
+        $moment = $this->today->subDays($daysAgo)->setTime(9 + ($daysAgo % 8), 15 + ($daysAgo % 40));
+        Carbon::setTestNow($moment);
+        CarbonImmutable::setTestNow($moment);
     }
 
     private function day(int $offset): string

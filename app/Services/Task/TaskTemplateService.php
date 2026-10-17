@@ -61,9 +61,13 @@ final class TaskTemplateService
 
     public function getAllActiveTaskTemplate(?int $companyId): Collection
     {
+        // Without a company: everything the user can reach (shared templates and
+        // those of their companies, via the company scope).
         return TaskTemplate::active()
-            ->availableFor($companyId)
+            ->when($companyId, fn ($query) => $query->availableFor($companyId))
+            ->with('company:id,name')
             ->select('id', 'name', 'description', 'task_title', 'company_id')
+            ->orderByRaw('company_id IS NULL')
             ->orderBy('name')
             ->get();
     }

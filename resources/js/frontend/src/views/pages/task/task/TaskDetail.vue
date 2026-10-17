@@ -4,7 +4,11 @@ import { priorityColor, useTaskStore } from "@/store/features/task/Task.js";
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
 import TaskDependenciesCard from "@/views/pages/task/task/TaskDependenciesCard.vue";
 import TaskDuplicateDialog from "@/views/pages/task/task/TaskDuplicateDialog.vue";
-import TaskForm from "@/views/pages/task/task/TaskForm.vue";
+import TaskRepeatCard from "@/views/pages/task/task/TaskRepeatCard.vue";
+import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
+import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
+import TaskDetailsPanel from "@/views/pages/task/task/TaskDetailsPanel.vue";
+import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
 import {
   avatarColor,
   dueHint,
@@ -15,6 +19,7 @@ import {
   timeAgo,
 } from "@/views/pages/task/task/taskDisplay.js";
 import { onMounted, watch } from "vue";
+import { useDisplay } from "vuetify";
 
 const props = defineProps({
   taskId: { type: [String, Number], required: true },
@@ -27,6 +32,7 @@ const taskStore = useTaskStore();
 const task = computed(() => taskStore.task);
 const activities = computed(() => taskStore.activities);
 const notFound = ref(false);
+const { smAndDown } = useDisplay();
 const isDuplicateOpen = ref(false);
 const canSaveTemplate = computed(() => permission.getPermission.taskTemplate?.create);
 
@@ -78,6 +84,10 @@ const EVENTS = {
   tags_changed: { label: "changed the tags", icon: "tabler-tags", color: "info" },
   dependency_added: { label: "added a blocker", icon: "tabler-lock", color: "warning" },
   dependency_removed: { label: "removed a blocker", icon: "tabler-lock-open", color: "success" },
+  duplicated: { label: "duplicated the task", icon: "tabler-copy", color: "info" },
+  recurrence_set: { label: "made the task repeat", icon: "tabler-repeat", color: "primary" },
+  recurrence_updated: { label: "changed the repeat settings", icon: "tabler-repeat", color: "info" },
+  recurrence_stopped: { label: "stopped the repeat", icon: "tabler-repeat-off", color: "secondary" },
 };
 const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -100,8 +110,10 @@ const FIELD_LABELS = {
   checklist_item: "Item",
   tags: "Tags",
   depends_on: "Task",
+  rule: "Repeat",
+  copy: "Copy",
 };
-const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on"];
+const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy"];
 const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
 const describeValue = (field, value) => {
@@ -139,17 +151,32 @@ const load = async () => {
   }
 };
 
-const addSubtask = () => {
-  taskStore.create({
-    company_id: task.value.company_id,
-    branch_id: task.value.branch_id,
-    department_id: task.value.department_id,
-    team_id: task.value.team_id,
-    parent_id: task.value.id,
-  });
-  taskStore.parentOptions = [
-    { id: task.value.id, code: task.value.code, title: task.value.title },
-  ];
+const canEditFields = computed(() => taskPermission.value?.edit && canManage.value);
+// Whoever manages a task (e.g. its assignee) may break it down, like Jira child issues.
+const canAddSubtask = computed(() => canManage.value);
+
+// InlineEditText emits (value, resolve, reject); pass these handlers by
+// reference so the editor learns whether the save succeeded.
+const saveField = (field) => (value, resolve, reject) =>
+  taskStore.patchTask(task.value, { [field]: value }).then(resolve, reject);
+const saveTitle = saveField("title");
+const saveDescription = saveField("description");
+const saveAcceptance = saveField("acceptance_criteria");
+
+const newSubtask = reactive({ title: "", assignee_id: null });
+const isAddingSubtask = ref(false);
+const addSubtaskInline = async () => {
+  const title = newSubtask.title.trim();
+  if (!title || isAddingSubtask.value) return;
+  isAddingSubtask.value = true;
+  try {
+    await taskStore.quickCreate({ title, assignee_id: newSubtask.assignee_id }, task.value);
+    newSubtask.title = "";
+  } catch (error) {
+    errorAlert(Object.values(error.data?.errors ?? {})[0]?.[0] ?? error.data?.message ?? "Could not add the subtask.");
+  } finally {
+    isAddingSubtask.value = false;
+  }
 };
 
 const copyLink = async () => {
@@ -204,7 +231,13 @@ watch(() => props.taskId, load);
 
           <div class="d-flex flex-wrap align-start gap-4">
             <div class="flex-grow-1" style="min-inline-size: 0">
-              <h4 class="text-h4 mb-3 text-wrap">{{ task.title }}</h4>
+              <InlineEditText
+                :model-value="task.title"
+                :editable="!!canEditFields"
+                display-class="text-h4 text-wrap mb-3"
+                placeholder="Task title"
+                @save="saveTitle"
+              />
               <div class="d-flex flex-wrap align-center gap-2">
                 <VMenu v-if="canTransition">
                   <template #activator="{ props: menuProps }">
@@ -243,6 +276,7 @@ watch(() => props.taskId, load);
                   Created by {{ task.createdBy?.name ?? "system" }} {{ timeAgo(task.created_at) }}
                   · updated {{ timeAgo(task.updated_at) }}
                   <template v-if="task.origin_type === 'template'"> · from a template</template>
+                  <template v-if="task.occurrence_date"> · occurrence of {{ formatDate(task.occurrence_date) }}</template>
                   <template v-if="task.origin_type === 'duplicate'">
                     · copy of
                     <RouterLink :to="{ name: 'task-task-id', params: { id: task.origin_id } }">
@@ -254,13 +288,6 @@ watch(() => props.taskId, load);
             </div>
 
             <div class="d-flex align-center gap-2">
-              <VBtn
-                v-if="taskPermission?.edit && canManage"
-                prepend-icon="tabler-edit"
-                @click="taskStore.edit(task.id)"
-              >
-                Edit
-              </VBtn>
               <VBtn
                 :variant="task.abilities?.following ? 'tonal' : 'outlined'"
                 :prepend-icon="task.abilities?.following ? 'tabler-bell-ringing' : 'tabler-bell'"
@@ -277,10 +304,10 @@ watch(() => props.taskId, load);
                 <VList density="compact">
                   <VListItem prepend-icon="tabler-link" title="Copy link" @click="copyLink" />
                   <VListItem
-                    v-if="taskPermission?.create && !isArchived"
+                    v-if="canAddSubtask"
                     prepend-icon="tabler-subtask"
-                    title="Add subtask"
-                    @click="addSubtask"
+                    title="Create subtask…"
+                    @click="taskStore.openQuickCreate(task)"
                   />
                   <VListItem
                     v-if="taskPermission?.create"
@@ -388,30 +415,46 @@ watch(() => props.taskId, load);
 
       <VRow>
         <VCol cols="12" md="8">
+          <TaskDetailsPanel v-if="smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
           <VCard class="mb-4">
             <VCardItem>
               <VCardTitle>Description</VCardTitle>
             </VCardItem>
             <VCardText>
-              <p v-if="task.description" class="mb-0 text-body-1" style="white-space: pre-line">
-                {{ task.description }}
-              </p>
-              <p v-else class="mb-0 text-disabled">No description added.</p>
+              <InlineEditText
+                :model-value="task.description"
+                :editable="!!canEditFields"
+                multiline
+                placeholder="Add a description…"
+                empty-text="No description added."
+                display-class="text-body-1"
+                @save="saveDescription"
+              />
             </VCardText>
             <VDivider />
             <VCardItem>
               <VCardTitle>Acceptance criteria</VCardTitle>
             </VCardItem>
             <VCardText>
-              <VList v-if="acceptanceItems.length" density="compact" class="pa-0">
-                <VListItem v-for="item in acceptanceItems" :key="item" class="px-0">
-                  <template #prepend>
-                    <VIcon icon="tabler-square-check" color="success" size="20" class="me-2" />
-                  </template>
-                  <VListItemTitle class="text-wrap">{{ item }}</VListItemTitle>
-                </VListItem>
-              </VList>
-              <p v-else class="mb-0 text-disabled">No acceptance criteria defined.</p>
+              <InlineEditText
+                :model-value="task.acceptance_criteria"
+                :editable="!!canEditFields"
+                multiline
+                placeholder="Add acceptance criteria, one per line…"
+                @save="saveAcceptance"
+              >
+                <VList v-if="acceptanceItems.length" density="compact" class="pa-0 bg-transparent">
+                  <VListItem v-for="item in acceptanceItems" :key="item" class="px-0">
+                    <template #prepend>
+                      <VIcon icon="tabler-square-check" color="success" size="20" class="me-2" />
+                    </template>
+                    <VListItemTitle class="text-wrap">{{ item }}</VListItemTitle>
+                  </VListItem>
+                </VList>
+                <p v-else class="mb-0 text-disabled">
+                  {{ canEditFields ? "Add acceptance criteria, one per line…" : "No acceptance criteria defined." }}
+                </p>
+              </InlineEditText>
             </VCardText>
           </VCard>
 
@@ -422,13 +465,13 @@ watch(() => props.taskId, load);
               <VCardTitle>Subtasks</VCardTitle>
               <template #append>
                 <VBtn
-                  v-if="taskPermission?.create && !isArchived"
+                  v-if="canAddSubtask"
                   size="small"
                   variant="tonal"
                   prepend-icon="tabler-plus"
-                  @click="addSubtask"
+                  @click="taskStore.openQuickCreate(task)"
                 >
-                  Add subtask
+                  More options
                 </VBtn>
               </template>
             </VCardItem>
@@ -467,8 +510,25 @@ watch(() => props.taskId, load);
                 </VListItem>
               </template>
             </VList>
-            <VCardText v-else class="text-disabled pt-0">
-              No subtasks yet. Break larger work into smaller, assignable pieces.
+            <VCardText v-else-if="!canAddSubtask" class="text-disabled pt-0">
+              No subtasks yet.
+            </VCardText>
+            <VCardText v-if="canAddSubtask" :class="{ 'pt-3': task.subtasks?.length, 'pt-0': !task.subtasks?.length }">
+              <div class="d-flex flex-wrap gap-2 align-start">
+                <AppTextField
+                  v-model="newSubtask.title"
+                  class="flex-grow-1 subtask-title"
+                  density="compact"
+                  placeholder="What needs to be done? Press Enter to add a subtask"
+                  prepend-inner-icon="tabler-subtask"
+                  :loading="isAddingSubtask"
+                  @keydown.enter.prevent="addSubtaskInline"
+                />
+                <div style="inline-size: 13rem">
+                  <EmployeePicker v-model="newSubtask.assignee_id" density="compact" placeholder="Assignee" />
+                </div>
+                <VBtn :disabled="!newSubtask.title.trim()" :loading="isAddingSubtask" @click="addSubtaskInline">Add</VBtn>
+              </div>
             </VCardText>
           </VCard>
 
@@ -531,108 +591,24 @@ watch(() => props.taskId, load);
         </VCol>
 
         <VCol cols="12" md="4">
-          <VCard class="mb-4">
-            <VCardItem>
-              <VCardTitle>People</VCardTitle>
-            </VCardItem>
-            <VCardText>
-              <div class="text-caption text-medium-emphasis mb-2">PRIMARY ASSIGNEE</div>
-              <div v-if="task.assignee" class="d-flex align-center gap-3 mb-5">
-                <VAvatar :color="avatarColor(task.assignee.id)" variant="tonal" size="38">
-                  <span class="font-weight-medium">{{ initials(task.assignee.name) }}</span>
-                </VAvatar>
-                <div>
-                  <div class="text-body-1 text-high-emphasis">{{ task.assignee.name }}</div>
-                  <div class="text-caption text-medium-emphasis">{{ task.assignee.code }}</div>
-                </div>
-              </div>
-              <div v-else class="d-flex align-center gap-2 text-disabled mb-5">
-                <VIcon icon="tabler-user-off" /> Unassigned
-              </div>
-
-              <div class="text-caption text-medium-emphasis mb-2">
-                SUPPORTING MEMBERS ({{ task.members?.length ?? 0 }})
-              </div>
-              <div class="d-flex flex-wrap gap-2 mb-5">
-                <span v-if="!task.members?.length" class="text-disabled">None</span>
-                <VChip v-for="member in task.members" :key="member.id" size="small" pill>
-                  <VAvatar start :color="avatarColor(member.id)" variant="tonal">
-                    <span class="text-caption">{{ initials(member.name) }}</span>
-                  </VAvatar>
-                  {{ member.name }}
-                </VChip>
-              </div>
-
-              <div class="text-caption text-medium-emphasis mb-2">
-                FOLLOWERS ({{ task.followers?.length ?? 0 }})
-              </div>
-              <div class="d-flex flex-wrap gap-2">
-                <span v-if="!task.followers?.length" class="text-disabled">None</span>
-                <VChip v-for="follower in task.followers" :key="follower.id" size="small" pill variant="outlined">
-                  <VAvatar start :color="avatarColor(follower.id)" variant="tonal">
-                    <span class="text-caption">{{ initials(follower.name) }}</span>
-                  </VAvatar>
-                  {{ follower.name }}
-                </VChip>
-              </div>
-            </VCardText>
-          </VCard>
+          <TaskDetailsPanel v-if="!smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
 
           <TaskDependenciesCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
+          <TaskRepeatCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
 
-          <VCard>
-            <VCardItem>
-              <VCardTitle>Schedule & scope</VCardTitle>
-            </VCardItem>
-            <VCardText>
-              <div class="detail-grid">
-                <VIcon icon="tabler-calendar-event" size="20" class="text-medium-emphasis" />
-                <span class="text-medium-emphasis">Start</span>
-                <span>{{ formatDate(task.start_date) }}</span>
-
-                <VIcon icon="tabler-calendar-due" size="20" class="text-medium-emphasis" />
-                <span class="text-medium-emphasis">Due</span>
-                <span :class="due?.color === 'error' ? 'text-error' : ''">{{ formatDate(task.due_date) }}</span>
-
-                <VIcon icon="tabler-hourglass" size="20" class="text-medium-emphasis" />
-                <span class="text-medium-emphasis">Estimate</span>
-                <span>{{ formatEstimate(task.estimate_minutes) }}</span>
-
-                <template v-if="task.completed_at">
-                  <VIcon icon="tabler-circle-check" size="20" class="text-success" />
-                  <span class="text-medium-emphasis">Completed</span>
-                  <span>{{ formatDateTime(task.completed_at) }}</span>
-                </template>
-              </div>
-              <VDivider class="my-4" />
-              <div class="detail-grid">
-                <VIcon icon="tabler-building" size="20" class="text-medium-emphasis" />
-                <span class="text-medium-emphasis">Company</span>
-                <span>{{ task.company?.name ?? "—" }}</span>
-
-                <VIcon icon="tabler-building-store" size="20" class="text-medium-emphasis" />
-                <span class="text-medium-emphasis">Branch</span>
-                <span>{{ task.branch?.name ?? "—" }}</span>
-
-                <VIcon icon="tabler-sitemap" size="20" class="text-medium-emphasis" />
-                <span class="text-medium-emphasis">Department</span>
-                <span>{{ task.department?.name ?? "—" }}</span>
-
-                <VIcon icon="tabler-users-group" size="20" class="text-medium-emphasis" />
-                <span class="text-medium-emphasis">Team</span>
-                <span>{{ task.team?.name ?? "—" }}</span>
-              </div>
-            </VCardText>
-          </VCard>
         </VCol>
       </VRow>
-      <TaskForm />
+      <TaskQuickCreate />
       <TaskDuplicateDialog v-model="isDuplicateOpen" :task="task" />
     </template>
   </div>
 </template>
 
 <style scoped>
+.subtask-title {
+  min-inline-size: min(100%, 16rem);
+}
+
 .detail-grid {
   display: grid;
   align-items: center;

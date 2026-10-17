@@ -14,6 +14,7 @@ use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
+use App\Http\Controllers\v1\Task\TaskRecurrenceController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use App\Http\Controllers\v1\Task\TaskTemplateController;
 use Illuminate\Support\Facades\Route;
@@ -90,17 +91,22 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
         Route::get('active/tags', [TaskController::class, 'getActiveTag'])->middleware('permission:task.access')->name('task-tag.active');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
+        Route::get('create-context', [TaskController::class, 'createContext'])->middleware('permission:task.access')->name('task.create-context');
         Route::get('assignable-employees', [TaskController::class, 'assignableEmployees'])->middleware('permission:task.access')->name('task.assignable-employees');
 
         Route::post('bulk', [TaskController::class, 'bulk'])->middleware('permission:task.edit')->name('task.bulk');
         Route::apiResource('task', TaskController::class)->middleware('permission:task');
         Route::prefix('task/{task}')->group(function () {
+            Route::post('subtasks', [TaskController::class, 'storeSubtask'])->middleware('permission:task.access')->name('task.subtask.store');
             Route::post('duplicate', [TaskController::class, 'duplicate'])->middleware('permission:task.create')->name('task.duplicate');
             Route::post('restore', [TaskController::class, 'restore'])->middleware('permission:task.destroy')->name('task.restore');
             Route::post('transition', [TaskController::class, 'transition'])->middleware('permission:task.edit')->name('task.transition');
             Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
             Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
             Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');
+            Route::post('recurrence/preview', [TaskRecurrenceController::class, 'preview'])->middleware('permission:task.access')->name('task.recurrence.preview');
+            Route::put('recurrence', [TaskRecurrenceController::class, 'update'])->middleware('permission:task.edit')->name('task.recurrence.update');
+            Route::delete('recurrence', [TaskRecurrenceController::class, 'destroy'])->middleware('permission:task.edit')->name('task.recurrence.destroy');
             Route::post('save-as-template', [TaskTemplateController::class, 'saveFromTask'])->middleware('permission:task-template.create')->name('task.save-as-template');
 
             Route::middleware('permission:task.edit')->group(function () {

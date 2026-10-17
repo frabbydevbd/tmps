@@ -2,48 +2,24 @@
 import { useCommonStore } from "@/store/Common.js";
 import { TASK_PRIORITIES, useTaskStore } from "@/store/features/task/Task.js";
 import ChecklistDraftEditor from "@/views/pages/task/task/ChecklistDraftEditor.vue";
+import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import SubtaskDraftEditor from "@/views/pages/task/task/SubtaskDraftEditor.vue";
-import { avatarColor, initials } from "@/views/pages/task/task/taskDisplay.js";
-import { computed, onMounted, watch } from "vue";
 
+/*
+ * Full form for drafts created from a template: everything is prefilled and
+ * editable before saving. Day-to-day tasks use the quick-create dialog.
+ */
 const taskStore = useTaskStore();
 const form = computed(() => taskStore.form);
 
 const commonStore = useCommonStore();
 const companies = computed(() => commonStore.getActiveCompanies);
-const byCompany = (items) =>
-  form.value.company_id
-    ? items.filter((item) => item.company_id == form.value.company_id)
-    : [];
-const branches = computed(() => byCompany(commonStore.getActiveBranches));
-const departments = computed(() =>
-  byCompany(commonStore.getActiveDepartments),
+// A company template fixes the company; otherwise it comes from the assignee
+// or the creator, and is asked for only when that is ambiguous.
+const fixedCompany = computed(() => taskStore.draftTemplateCompany);
+const needsCompany = computed(
+  () => !fixedCompany.value && !form.value.assignee_id && taskStore.createContext?.needs_company,
 );
-const teams = computed(() =>
-  byCompany(commonStore.getActiveTeams).filter(
-    (team) =>
-      !form.value.department_id ||
-      team.department_id == form.value.department_id,
-  ),
-);
-
-const employeeOptions = computed(() => taskStore.employeeOptions);
-const memberOptions = computed(() =>
-  employeeOptions.value.filter(
-    (employee) => employee.id !== form.value.assignee_id,
-  ),
-);
-const parentOptions = computed(() =>
-  taskStore.parentOptions.map((task) => ({
-    ...task,
-    label: `${task.code} — ${task.title}`,
-  })),
-);
-
-const employeeProps = (employee) => ({
-  title: employee.name,
-  subtitle: employee.code,
-});
 
 const estimateHours = computed({
   get: () =>
@@ -54,50 +30,19 @@ const estimateHours = computed({
   },
 });
 
-const searchEmployees = debounce((text) => {
-  taskStore.fetchAssignableEmployees(form.value.company_id, text ?? "");
-}, 400);
-
 const searchTags = debounce((text) => {
   taskStore.fetchTagOptions(form.value.company_id, text ?? "");
 }, 400);
 
-const searchParents = debounce((text) => {
-  taskStore.fetchParentOptions(form.value.company_id, text ?? "");
-}, 400);
-
 watch(
-  () => [taskStore.dialog, form.value.company_id],
-  ([isOpen, companyId], previous) => {
+  () => taskStore.dialog,
+  async (isOpen) => {
     if (!isOpen) return;
-    if (!companyId && companies.value.length === 1) {
-      form.value.company_id = companies.value[0].id;
-      return;
-    }
-    const [wasOpen, previousCompanyId] = previous ?? [];
-    if (wasOpen && previousCompanyId && previousCompanyId !== companyId) {
-      Object.assign(form.value, {
-        branch_id: null,
-        department_id: null,
-        team_id: null,
-        parent_id: null,
-        assignee_id: null,
-        member_ids: [],
-        follower_ids: [],
-      });
-    }
-    taskStore.fetchAssignableEmployees(companyId);
-    taskStore.fetchParentOptions(companyId);
-    taskStore.fetchTagOptions(companyId);
+    await taskStore.fetchCreateContext();
+    commonStore.fetchActiveCompanies();
+    taskStore.fetchTagOptions(form.value.company_id);
   },
 );
-
-onMounted(() => {
-  commonStore.fetchActiveCompanies();
-  commonStore.fetchActiveBranches();
-  commonStore.fetchActiveDepartments();
-  commonStore.fetchActiveTeams();
-});
 </script>
 
 <template>
@@ -109,11 +54,11 @@ onMounted(() => {
   >
     <DialogCloseBtn @click="taskStore.closeDialog()" />
     <v-card
-      :title="form.id ? 'Edit task' : (form.parent_id ? 'New subtask' : 'New task')"
-      :subtitle="form.id ? undefined : 'Only the title, company and priority are required.'"
+      :title="taskStore.draftTemplateName ? 'New task from template' : 'New task'"
+      subtitle="Review the draft, then press Create."
     >
       <v-form
-        @submit.prevent="form.id ? taskStore.update() : taskStore.store()"
+        @submit.prevent="taskStore.store()"
       >
         <v-card-text>
           <VAlert
@@ -125,7 +70,7 @@ onMounted(() => {
             {{ form.errors.get("error") }}
           </VAlert>
           <VAlert
-            v-if="!form.id && taskStore.draftTemplateName"
+            v-if="taskStore.draftTemplateName"
             type="info"
             variant="tonal"
             icon="tabler-template"
@@ -183,7 +128,6 @@ onMounted(() => {
                 chips
                 closable-chips
                 :items="taskStore.tagOptions.map((tag) => tag.name)"
-                :disabled="!form.company_id"
                 :error-messages="form.errors.get('tags') || form.errors.get('tags.0')"
                 @update:search="searchTags"
               />
@@ -200,80 +144,28 @@ onMounted(() => {
             </v-col>
           </v-row>
 
-          <div class="form-section">
-            <VIcon icon="tabler-building" size="18" />
-            Organization
-          </div>
-          <v-row>
-            <v-col cols="12" md="6">
-              <AppAutocomplete
-                v-model="form.company_id"
-                label="Company"
-                placeholder="Select company"
-                :items="companies"
-                item-title="name"
-                item-value="id"
-                :disabled="!!form.id"
-                :hint="form.id ? 'The company of an existing task cannot change.' : ''"
-                persistent-hint
-                :error-messages="form.errors.get('company_id')"
-              />
-            </v-col>
-            <v-col cols="12" md="6">
-              <AppAutocomplete
-                v-model="form.parent_id"
-                label="Parent task"
-                placeholder="None (top-level task)"
-                clearable
-                :items="parentOptions"
-                item-title="label"
-                item-value="id"
-                :disabled="!form.company_id"
-                no-data-text="No open tasks in this company"
-                :error-messages="form.errors.get('parent_id')"
-                @update:search="searchParents"
-              />
-            </v-col>
-            <v-col cols="12" md="4">
-              <AppAutocomplete
-                v-model="form.branch_id"
-                label="Branch"
-                placeholder="Any"
-                clearable
-                :items="branches"
-                item-title="name"
-                item-value="id"
-                :disabled="!form.company_id"
-                :error-messages="form.errors.get('branch_id')"
-              />
-            </v-col>
-            <v-col cols="12" md="4">
-              <AppAutocomplete
-                v-model="form.department_id"
-                label="Department"
-                placeholder="Any"
-                clearable
-                :items="departments"
-                item-title="name"
-                item-value="id"
-                :disabled="!form.company_id"
-                :error-messages="form.errors.get('department_id')"
-              />
-            </v-col>
-            <v-col cols="12" md="4">
-              <AppAutocomplete
-                v-model="form.team_id"
-                label="Team"
-                placeholder="Any"
-                clearable
-                :items="teams"
-                item-title="name"
-                item-value="id"
-                :disabled="!form.company_id"
-                :error-messages="form.errors.get('team_id')"
-              />
-            </v-col>
-          </v-row>
+          <VAlert
+            v-if="fixedCompany"
+            type="info"
+            variant="tonal"
+            density="compact"
+            icon="tabler-building"
+            class="mt-4"
+          >
+            This template belongs to <b>{{ fixedCompany.name }}</b>, so the task is filed there.
+            People from other companies in your scope can still be assigned.
+          </VAlert>
+          <AppAutocomplete
+            v-if="needsCompany"
+            v-model="form.company_id"
+            class="mt-4"
+            label="Company"
+            placeholder="Which company is this for?"
+            :items="companies"
+            item-title="name"
+            item-value="id"
+            :error-messages="form.errors.get('company_id')"
+          />
 
           <div class="form-section">
             <VIcon icon="tabler-users" size="18" />
@@ -281,67 +173,36 @@ onMounted(() => {
           </div>
           <v-row>
             <v-col cols="12" md="6">
-              <AppAutocomplete
+              <EmployeePicker
                 v-model="form.assignee_id"
                 label="Primary assignee"
                 placeholder="Unassigned"
-                clearable
-                :items="employeeOptions"
-                :item-props="employeeProps"
-                item-value="id"
-                :disabled="!form.company_id"
-                no-data-text="No active employees you can assign"
                 :error-messages="form.errors.get('assignee_id')"
-                @update:search="searchEmployees"
-              >
-                <template #prepend-inner>
-                  <VAvatar
-                    v-if="form.assignee_id"
-                    :color="avatarColor(form.assignee_id)"
-                    variant="tonal"
-                    size="24"
-                  >
-                    <span class="text-caption">
-                      {{ initials(employeeOptions.find((e) => e.id === form.assignee_id)?.name) }}
-                    </span>
-                  </VAvatar>
-                  <VIcon v-else icon="tabler-user" size="20" />
-                </template>
-              </AppAutocomplete>
+              />
             </v-col>
             <v-col cols="12" md="6">
-              <AppAutocomplete
+              <EmployeePicker
                 v-model="form.member_ids"
                 label="Supporting members"
                 placeholder="Add people who help"
                 multiple
-                chips
-                closable-chips
-                :items="memberOptions"
-                :item-props="employeeProps"
-                item-value="id"
-                :disabled="!form.company_id"
+                :exclude-ids="form.assignee_id ? [form.assignee_id] : []"
                 :error-messages="form.errors.get('member_ids') || form.errors.get('member_ids.0')"
-                @update:search="searchEmployees"
               />
             </v-col>
             <v-col cols="12">
-              <AppAutocomplete
+              <EmployeePicker
                 v-model="form.follower_ids"
                 label="Followers"
                 placeholder="People to keep informed"
                 multiple
-                chips
-                closable-chips
-                :items="employeeOptions"
-                :item-props="employeeProps"
-                item-value="id"
-                :disabled="!form.company_id"
                 :error-messages="form.errors.get('follower_ids')"
-                @update:search="searchEmployees"
               />
             </v-col>
           </v-row>
+          <p class="text-caption text-medium-emphasis mt-2 mb-0">
+            Company, branch, department and team are taken from the people you assign.
+          </p>
 
           <div class="form-section">
             <VIcon icon="tabler-calendar" size="18" />
@@ -406,7 +267,7 @@ onMounted(() => {
             Cancel
           </v-btn>
           <v-btn type="submit" variant="elevated" :disabled="form.busy">
-            {{ form.id ? "Update" : "Create" }}
+            Create
           </v-btn>
         </v-card-actions>
       </v-form>

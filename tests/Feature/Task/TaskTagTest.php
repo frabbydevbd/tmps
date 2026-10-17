@@ -63,8 +63,7 @@ test('changing tags is recorded in the history', function () {
     $task = Task::factory()->create(['company_id' => $this->company->id]);
 
     $this->putJson(route('task.update', $task->id), [
-        ...taggedTaskPayload(['backend', 'api']),
-        'title' => $task->title,
+        'tags' => ['backend', 'api'],
         'lock_version' => 0,
     ])->assertOk()->assertJsonCount(2, 'data.tags');
 
@@ -77,7 +76,6 @@ test('updating without the tags key keeps the existing tags', function () {
 
     $this->putJson(route('task.update', $taskId), [
         'title' => 'Renamed',
-        'company_id' => $this->company->id,
         'priority' => Task::PRIORITY_LOW,
         'lock_version' => 0,
     ])->assertOk()->assertJsonPath('data.tags.0.name', 'keep-me');

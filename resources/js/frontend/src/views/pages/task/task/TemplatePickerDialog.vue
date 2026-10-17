@@ -1,36 +1,31 @@
 <script setup>
-import { useCommonStore } from "@/store/Common.js";
 import { usePermissionStore } from "@/store/Permission.js";
 import { useTaskStore } from "@/store/features/task/Task.js";
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
-  companyId: { type: Number, default: null },
 });
 
 const emit = defineEmits(["update:modelValue"]);
 
 const taskStore = useTaskStore();
-const commonStore = useCommonStore();
 const permission = usePermissionStore();
-const companies = computed(() => commonStore.getActiveCompanies);
-const selectedCompanyId = ref(null);
 const isLoading = ref(false);
 const openingId = ref(null);
+const search = ref("");
 
-const load = async () => {
-  isLoading.value = true;
-  try {
-    await taskStore.fetchTemplateOptions(selectedCompanyId.value);
-  } finally {
-    isLoading.value = false;
-  }
-};
+const templates = computed(() => {
+  const text = search.value.trim().toLowerCase();
+
+  return taskStore.templateOptions.filter((template) =>
+    !text || [template.name, template.description, template.task_title].some((value) => value?.toLowerCase().includes(text)),
+  );
+});
 
 const pick = async (template) => {
   openingId.value = template.id;
   try {
-    await taskStore.createFromTemplate(template, selectedCompanyId.value);
+    await taskStore.createFromTemplate(template);
     emit("update:modelValue", false);
   } finally {
     openingId.value = null;
@@ -39,13 +34,17 @@ const pick = async (template) => {
 
 watch(
   () => props.modelValue,
-  (open) => {
+  async (open) => {
     if (!open) return;
-    selectedCompanyId.value = props.companyId ?? (companies.value.length === 1 ? companies.value[0].id : null);
-    load();
+    search.value = "";
+    isLoading.value = true;
+    try {
+      await taskStore.fetchTemplateOptions(null);
+    } finally {
+      isLoading.value = false;
+    }
   },
 );
-watch(selectedCompanyId, () => props.modelValue && load());
 </script>
 
 <template>
@@ -58,19 +57,16 @@ watch(selectedCompanyId, () => props.modelValue && load());
     <DialogCloseBtn @click="emit('update:modelValue', false)" />
     <VCard title="New task from a template" subtitle="You can review and change everything before it is created.">
       <VCardText>
-        <AppAutocomplete
-          v-model="selectedCompanyId"
-          label="Company"
-          placeholder="Choose a company to include its own templates"
+        <AppTextField
+          v-model="search"
+          placeholder="Search templates"
+          prepend-inner-icon="tabler-search"
           clearable
-          :items="companies"
-          item-title="name"
-          item-value="id"
           class="mb-4"
         />
 
         <VSkeletonLoader v-if="isLoading" type="list-item-two-line@3" />
-        <div v-else-if="!taskStore.templateOptions.length" class="text-center pa-6">
+        <div v-else-if="!templates.length" class="text-center pa-6">
           <VAvatar color="primary" variant="tonal" size="56" class="mb-3">
             <VIcon icon="tabler-template" size="28" />
           </VAvatar>
@@ -88,7 +84,7 @@ watch(selectedCompanyId, () => props.modelValue && load());
         </div>
         <VList v-else lines="two" class="py-0">
           <VListItem
-            v-for="template in taskStore.templateOptions"
+            v-for="template in templates"
             :key="template.id"
             :disabled="openingId !== null"
             rounded
@@ -105,7 +101,10 @@ watch(selectedCompanyId, () => props.modelValue && load());
               {{ template.description || `Creates "${template.task_title}"` }}
             </VListItemSubtitle>
             <template #append>
-              <VChip v-if="!template.company_id" size="x-small" variant="outlined">Shared</VChip>
+              <VChip v-if="template.company" size="x-small" variant="tonal" prepend-icon="tabler-building">
+                {{ template.company.name }}
+              </VChip>
+              <VChip v-else size="x-small" variant="outlined" prepend-icon="tabler-world">Shared</VChip>
               <VProgressCircular v-if="openingId === template.id" size="20" width="2" indeterminate class="ms-2" />
               <VIcon v-else icon="tabler-chevron-right" class="ms-2" />
             </template>
