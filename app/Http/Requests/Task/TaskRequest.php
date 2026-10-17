@@ -60,8 +60,23 @@ class TaskRequest extends FormRequest
             'start_date' => 'nullable|date_format:Y-m-d',
             'due_date' => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
             'estimate_minutes' => 'nullable|integer|min:1|max:100000',
+            'template_id' => ['nullable', 'integer', Rule::prohibitedIf($this->isUpdate())],
+            'request_id' => ['nullable', 'string', 'max:64', Rule::prohibitedIf($this->isUpdate())],
+            'checklist' => ['nullable', 'array', 'max:50', Rule::prohibitedIf($this->isUpdate())],
+            'checklist.*' => 'required|string|max:500',
+            'subtasks' => ['nullable', 'array', 'max:20', Rule::prohibitedIf($this->isUpdate())],
+            'subtasks.*.title' => 'required|string|max:255',
+            'subtasks.*.priority' => ['nullable', 'integer', Rule::in(array_keys(Task::PRIORITIES))],
+            'subtasks.*.estimate_minutes' => 'nullable|integer|min:1|max:100000',
+            'subtasks.*.due_date' => 'nullable|date_format:Y-m-d',
+            'subtasks.*.assignee_id' => ['nullable', 'integer', Rule::exists('employees', 'id')],
             'lock_version' => [Rule::requiredIf($this->isMethod('PUT') || $this->isMethod('PATCH')), 'integer', 'min:0'],
         ];
+    }
+
+    private function isUpdate(): bool
+    {
+        return $this->isMethod('PUT') || $this->isMethod('PATCH');
     }
 
     /**
@@ -79,6 +94,10 @@ class TaskRequest extends FormRequest
             'member_ids.*' => 'supporting member',
             'follower_ids.*' => 'follower',
             'estimate_minutes' => 'estimate',
+            'checklist.*' => 'checklist item',
+            'subtasks.*.title' => 'subtask title',
+            'subtasks.*.due_date' => 'subtask due date',
+            'subtasks.*.assignee_id' => 'subtask assignee',
         ];
     }
 

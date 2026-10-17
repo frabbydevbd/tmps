@@ -332,5 +332,33 @@ class PermissionSeeder extends Seeder
             'name' => 'Destroy Task Status',
             'slug' => 'task-status.destroy',
         ]);
+
+        $taskTemplateManage = PermissionGroup::updateOrCreate([
+            'name' => 'Task Template Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskTemplateManage->id,
+            'name' => 'Access Task Template',
+            'slug' => 'task-template.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskTemplateManage->id,
+            'name' => 'Create Task Template',
+            'slug' => 'task-template.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskTemplateManage->id,
+            'name' => 'Edit Task Template',
+            'slug' => 'task-template.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskTemplateManage->id,
+            'name' => 'Destroy Task Template',
+            'slug' => 'task-template.destroy',
+        ]);
     }
 }
