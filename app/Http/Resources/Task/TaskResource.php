@@ -35,6 +35,7 @@ class TaskResource extends JsonResource
             'team_id' => $this->when(isset($this->company_id), $this->team_id),
             'parent_id' => $this->parent_id,
             'assignee_id' => $this->assignee_id,
+            'reviewer_id' => $this->reviewer_id,
             'task_status_id' => $this->task_status_id,
             'company' => $this->whenLoaded('company', fn () => $summary($this->company)),
             'org_units' => $this->whenLoaded('orgUnits', fn () => $this->orgUnits->map(fn ($unit) => [
@@ -56,6 +57,11 @@ class TaskResource extends JsonResource
                 'title' => $this->parent->title,
             ] : null),
             'assignee' => $this->whenLoaded('assignee', fn () => $this->assignee ? new EmployeeResource($this->assignee) : null),
+            'reviewer' => $this->whenLoaded('reviewer', fn () => $this->reviewer ? new EmployeeResource($this->reviewer) : null),
+            'latest_review' => $this->when(
+                $this->resource->relationLoaded('reviewer'),
+                fn () => $this->resource->latestReview ? new TaskActivityResource($this->resource->latestReview) : null,
+            ),
             'tags' => $this->whenLoaded('tags', fn () => $this->tags->map(fn ($tag) => [
                 'id' => $tag->id,
                 'name' => $tag->name,

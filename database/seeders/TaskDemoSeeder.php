@@ -75,12 +75,14 @@ class TaskDemoSeeder extends Seeder
         DB::transaction(fn () => $this->addTemplatesAndCopies($admin));
         DB::transaction(fn () => $this->addRecurringSeries($admin));
         DB::transaction(fn () => $this->addCrossTeamWork());
+        DB::transaction(fn () => $this->addReviewFlow());
 
         Carbon::setTestNow();
         CarbonImmutable::setTestNow();
         $this->command?->info('Task demo data ready. Demo logins (password '.self::DEMO_PASSWORD.'):');
         $this->command?->line('  demo.manager@tmps.test — Engineering head, sees Engineering tasks and his own');
         $this->command?->line('  demo.member@tmps.test  — Developer, sees only tasks he is involved in');
+        $this->command?->line('  The manager reviews the developer\'s work: see "To review" on the task list.');
     }
 
     /**
@@ -623,6 +625,53 @@ class TaskDemoSeeder extends Seeder
             'assignee_id' => $person('farhana')->id,
             'due_date' => $this->day(1),
         ]);
+    }
+
+    /**
+     * The manager reviews the developer's work: one task waits for review, one
+     * was sent back with a note and one was approved.
+     */
+    private function addReviewFlow(): void
+    {
+        $company = Company::where('name', self::COMPANY_NAME)->firstOrFail();
+        if (Task::withoutGlobalScopes()->where('company_id', $company->id)->where('title', 'Write the deployment runbook')->exists()) {
+            $this->command?->info('Review demo data already exists.');
+
+            return;
+        }
+
+        $manager = User::where('email', 'demo.manager@tmps.test')->firstOrFail();
+        $member = User::where('email', 'demo.member@tmps.test')->firstOrFail();
+        $reviewed = function (string $title, string $description, int $dueDay) use ($manager, $member) {
+            $this->actAs($manager, 6);
+            $task = $this->tasks->storeTask([
+                'title' => $title,
+                'description' => $description,
+                'priority' => Task::PRIORITY_HIGH,
+                'assignee_id' => $member->employee_id,
+                'reviewer_id' => $manager->employee_id,
+                'due_date' => $this->day($dueDay),
+            ]);
+
+            $this->actAs($member, 4);
+            $this->transition($task, TaskStatus::CATEGORY_IN_PROGRESS);
+            $this->actAs($member, 2);
+
+            return $this->transition($task, TaskStatus::CATEGORY_REVIEW);
+        };
+
+        $reviewed('Write the deployment runbook', 'Step-by-step release and rollback guide for the portal.', 3);
+
+        $docs = $reviewed('Update the API rate limit docs', 'Document the new per-client limits and the 429 response.', 2);
+        $this->actAs($manager, 1);
+        $this->tasks->reviewTask($docs->refresh(), [
+            'outcome' => 'changes_requested',
+            'note' => "Add an example of the Retry-After header.\nMention the limits for partner clients too.",
+        ]);
+
+        $password = $reviewed('Rotate the staging database password', 'Rotate the password and update the deploy secrets.', -1);
+        $this->actAs($manager, 1);
+        $this->tasks->reviewTask($password->refresh(), ['outcome' => 'approved', 'note' => 'Checked the new secret in the vault.']);
     }
 
     private function subtask(Task $parent, string $title, Employee $assignee, int $startDay, int $dueDay, int $priority, int $estimate): Task

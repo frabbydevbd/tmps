@@ -56,6 +56,15 @@ const openBlockers = computed(() =>
   (task.value?.blocked_by ?? []).filter((blocker) => blocker.is_open),
 );
 const due = computed(() => dueHint(task.value));
+const isInReview = computed(() => task.value?.status?.category === "review");
+// Changes asked for in the last review stay visible until the task is back in review.
+const pendingChanges = computed(() =>
+  task.value?.latest_review?.event === "review_changes_requested" &&
+  !isInReview.value &&
+  !["done", "cancelled"].includes(task.value?.status?.category)
+    ? task.value.latest_review
+    : null,
+);
 const acceptanceItems = computed(() =>
   (task.value?.acceptance_criteria ?? "")
     .split("\n")
@@ -70,6 +79,8 @@ const EVENTS = {
   completed: { label: "completed the task", icon: "tabler-circle-check", color: "success" },
   cancelled: { label: "cancelled the task", icon: "tabler-circle-x", color: "error" },
   reopened: { label: "reopened the task", icon: "tabler-rotate", color: "warning" },
+  review_approved: { label: "approved the task", icon: "tabler-rosette-discount-check", color: "success" },
+  review_changes_requested: { label: "asked for changes", icon: "tabler-arrow-back-up", color: "warning" },
   archived: { label: "archived the task", icon: "tabler-archive", color: "secondary" },
   restored: { label: "restored the task", icon: "tabler-restore", color: "success" },
   member_added: { label: "added supporting members", icon: "tabler-user-plus", color: "info" },
@@ -105,6 +116,7 @@ const FIELD_LABELS = {
   team_id: "Team",
   parent_id: "Parent task",
   assignee_id: "Assignee",
+  reviewer_id: "Reviewer",
   task_status_id: "Status",
   employees: "People",
   checklist_item: "Item",
@@ -391,6 +403,48 @@ watch(() => props.taskId, load);
           and {{ task.hidden_blockers_count }} you do not have access to.
         </div>
         <div class="text-body-2 mt-1">It can be worked on, but not marked done until these close.</div>
+      </VAlert>
+
+      <VAlert
+        v-if="task.reviewer && isInReview && !isArchived"
+        type="info"
+        variant="tonal"
+        class="mb-4"
+        icon="tabler-checkup-list"
+      >
+        <div class="d-flex flex-wrap align-center gap-3">
+          <div>
+            <div class="font-weight-medium">
+              {{ task.abilities?.review ? "Waiting for your review" : `Waiting for review by ${task.reviewer.name}` }}
+            </div>
+            <div class="text-body-2">
+              Approving completes the task. Asking for changes sends it back to work with your note.
+            </div>
+          </div>
+          <VSpacer />
+          <template v-if="task.abilities?.review">
+            <VBtn size="small" color="warning" variant="outlined" prepend-icon="tabler-arrow-back-up" @click="taskStore.review(task, 'changes_requested')">
+              Request changes
+            </VBtn>
+            <VBtn size="small" color="success" prepend-icon="tabler-check" @click="taskStore.review(task, 'approved')">
+              Approve
+            </VBtn>
+          </template>
+        </div>
+      </VAlert>
+
+      <VAlert
+        v-if="pendingChanges && !isArchived"
+        type="warning"
+        variant="tonal"
+        class="mb-4"
+        icon="tabler-arrow-back-up"
+      >
+        <div class="font-weight-medium mb-1">
+          {{ pendingChanges.user?.name ?? "The reviewer" }} asked for changes {{ timeAgo(pendingChanges.created_at) }}
+        </div>
+        <div class="text-body-2" style="white-space: pre-line">{{ pendingChanges.reason }}</div>
+        <div class="text-body-2 mt-1">Move the task back to review when it is ready.</div>
       </VAlert>
 
       <VAlert v-if="isArchived" type="info" variant="tonal" class="mb-4" icon="tabler-archive">

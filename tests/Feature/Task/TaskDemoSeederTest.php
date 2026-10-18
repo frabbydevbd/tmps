@@ -21,7 +21,7 @@ test('demo data builds tasks in every lifecycle state with history', function ()
     $this->seed(DemoDataSeeder::class);
 
     $tasks = Task::withoutGlobalScopes()->with('status')->get();
-    expect($tasks)->toHaveCount(26)
+    expect($tasks)->toHaveCount(29)
         ->and($tasks->pluck('status.category')->unique()->sort()->values()->all())
         ->toBe(['cancelled', 'done', 'in_progress', 'review', 'todo'])
         ->and($tasks->whereNotNull('archived_at'))->toHaveCount(1)
@@ -89,7 +89,7 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(DemoDataSeeder::class);
     $this->seed(TaskDemoSeeder::class);
 
-    expect(Task::withoutGlobalScopes()->count())->toBe(26)
+    expect(Task::withoutGlobalScopes()->count())->toBe(29)
         ->and(DB::table('task_checklist_items')->count())->toBe(30)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
@@ -108,4 +108,18 @@ test('demo data includes a task spanning two departments', function () {
 
     expect($task->orgUnits()->with('department')->get()->pluck('department.name')->sort()->values()->all())
         ->toBe(['Engineering', 'Operations']);
+});
+
+test('demo data includes tasks waiting for review, sent back and approved', function () {
+    $this->seed(DemoDataSeeder::class);
+    $manager = User::where('email', 'demo.manager@tmps.test')->first();
+
+    Passport::actingAs($manager);
+    $toReview = collect($this->getJson(route('task.index', ['involvement' => 'reviewing']))->assertOk()->json('data'));
+
+    expect($toReview->pluck('status.category', 'title')->all())->toEqualCanonicalizing([
+        'Write the deployment runbook' => 'review',
+        'Update the API rate limit docs' => 'in_progress',
+        'Rotate the staging database password' => 'done',
+    ]);
 });

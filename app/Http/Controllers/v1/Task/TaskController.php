@@ -5,6 +5,7 @@ namespace App\Http\Controllers\v1\Task;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Task\TaskBulkRequest;
 use App\Http\Requests\Task\TaskRequest;
+use App\Http\Requests\Task\TaskReviewRequest;
 use App\Http\Requests\Task\TaskTransitionRequest;
 use App\Http\Resources\Task\TaskActivityResource;
 use App\Http\Resources\Task\TaskResource;
@@ -31,7 +32,7 @@ class TaskController extends Controller
     {
         $filters = $request->validate([
             'company_id' => 'nullable|integer',
-            'involvement' => 'nullable|in:assigned,created,supporting,following',
+            'involvement' => 'nullable|in:assigned,reviewing,created,supporting,following',
         ]);
 
         return successResponse($this->service->getTaskSummary($filters));
@@ -114,6 +115,13 @@ class TaskController extends Controller
         $data = $this->service->transitionTask($task, $request->validated());
 
         return successResponse(new TaskResource($data), 'Status updated.');
+    }
+
+    public function review(TaskReviewRequest $request, Task $task): JsonResponse
+    {
+        $data = $this->service->reviewTask($task, $request->validated());
+
+        return successResponse(new TaskResource($data), $request->outcome === 'approved' ? 'Approved and completed.' : 'Sent back for changes.');
     }
 
     public function follow(Task $task): JsonResponse

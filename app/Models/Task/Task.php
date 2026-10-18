@@ -55,9 +55,14 @@ class Task extends Model
      * What the current user may do with this task, computed for responses only
      * and never persisted.
      *
-     * @var array{manage: bool, transition: bool, following: bool}|null
+     * @var array{manage: bool, transition: bool, review: bool, following: bool}|null
      */
     public ?array $abilities = null;
+
+    /**
+     * The most recent review outcome, computed for responses only.
+     */
+    public ?TaskActivity $latestReview = null;
 
     /**
      * Statuses the task may move to next, computed for responses only.
@@ -86,6 +91,7 @@ class Task extends Model
             'parent_id' => 'integer',
             'created_by' => 'integer',
             'assignee_id' => 'integer',
+            'reviewer_id' => 'integer',
             'department_id' => 'integer',
             'team_id' => 'integer',
             'estimate_minutes' => 'integer',
@@ -137,6 +143,11 @@ class Task extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'assignee_id')->withoutGlobalScopes(['company', 'branch']);
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'reviewer_id')->withoutGlobalScopes(['company', 'branch']);
     }
 
     public function members(): BelongsToMany
@@ -287,6 +298,7 @@ class Task extends Model
 
             if ($employeeId) {
                 $q->orWhere('tasks.assignee_id', $employeeId)
+                    ->orWhere('tasks.reviewer_id', $employeeId)
                     ->orWhereExists(fn ($sub) => $sub->selectRaw('1')->from('task_members')
                         ->whereColumn('task_members.task_id', 'tasks.id')
                         ->where('task_members.employee_id', $employeeId))
@@ -386,6 +398,17 @@ class Task extends Model
             || ($user->employee_id && $this->members()->whereKey($user->employee_id)->exists());
     }
 
+    /**
+     * Only the named reviewer approves or sends back a task waiting for review.
+     */
+    public function isReviewableBy(User $user): bool
+    {
+        return $this->reviewer_id !== null
+            && $user->employee_id === $this->reviewer_id
+            && ! $this->isArchived()
+            && $this->status?->category === TaskStatus::CATEGORY_REVIEW;
+    }
+
     public function scopeDataFilter(Builder $query, array $data): void
     {
         $query->where(function (Builder $q) use ($data) {
@@ -413,6 +436,7 @@ class Task extends Model
             $employeeId = $user?->employee_id ?? 0;
             match ($data['involvement'] ?? null) {
                 'assigned' => $q->where('tasks.assignee_id', $employeeId),
+                'reviewing' => $q->where('tasks.reviewer_id', $employeeId),
                 'created' => $q->where('tasks.created_by', $user?->id ?? 0),
                 'supporting' => $q->whereExists(fn ($sub) => $sub->selectRaw('1')->from('task_members')
                     ->whereColumn('task_members.task_id', 'tasks.id')

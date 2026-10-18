@@ -11,7 +11,7 @@ const props = defineProps({
 
 const taskStore = useTaskStore();
 const due = computed(() => dueHint(props.task));
-const people = computed(() => [props.task.assignee, ...(props.task.members ?? []), ...(props.task.followers ?? [])].filter(Boolean));
+const people = computed(() => [props.task.assignee, props.task.reviewer, ...(props.task.members ?? []), ...(props.task.followers ?? [])].filter(Boolean));
 
 const SOURCE_LABELS = { assignee: "Assignee", member: "Supporting member", creator: "Creator", manual: "Filed under" };
 
@@ -61,6 +61,26 @@ watch(
           {{ props.task.assignee.name }}
         </div>
         <span v-else class="text-disabled">Unassigned</span>
+      </div>
+
+      <div class="details__label">Reviewer</div>
+      <div>
+        <EmployeePicker
+          v-if="props.editable"
+          :model-value="props.task.reviewer_id"
+          :known="people"
+          :exclude-ids="props.task.assignee_id ? [props.task.assignee_id] : []"
+          placeholder="No review needed"
+          density="compact"
+          @update:model-value="save({ reviewer_id: $event })"
+        />
+        <div v-else-if="props.task.reviewer" class="d-flex align-center gap-2">
+          <VAvatar :color="avatarColor(props.task.reviewer.id)" variant="tonal" size="28">
+            <span class="text-caption">{{ initials(props.task.reviewer.name) }}</span>
+          </VAvatar>
+          {{ props.task.reviewer.name }}
+        </div>
+        <span v-else class="text-disabled">No review needed</span>
       </div>
 
       <div class="details__label">Members</div>
