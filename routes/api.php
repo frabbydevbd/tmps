@@ -16,6 +16,7 @@ use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
 use App\Http\Controllers\v1\Task\TaskRecurrenceController;
+use App\Http\Controllers\v1\Task\TaskSavedViewController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use App\Http\Controllers\v1\Task\TaskTemplateController;
 use Illuminate\Support\Facades\Route;
@@ -100,6 +101,10 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('task-template/{taskTemplate}/draft', [TaskTemplateController::class, 'draft'])->middleware('permission:task.create')->name('task-template.draft');
 
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
+        Route::apiResource('saved-view', TaskSavedViewController::class)->only(['index', 'store', 'update', 'destroy'])
+            ->parameters(['saved-view' => 'savedView'])->middleware('permission:task.access')->names('task-saved-view');
+        Route::get('board', [TaskController::class, 'board'])->middleware('permission:task.access')->name('task.board');
+        Route::get('timeline', [TaskController::class, 'timeline'])->middleware('permission:task.access')->name('task.timeline');
         Route::get('active/tags', [TaskController::class, 'getActiveTag'])->middleware('permission:task.access')->name('task-tag.active');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
         Route::get('create-context', [TaskController::class, 'createContext'])->middleware('permission:task.access')->name('task.create-context');

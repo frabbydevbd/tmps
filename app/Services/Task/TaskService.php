@@ -47,25 +47,187 @@ final class TaskService
         $sortBy = in_array($data['sort_by'] ?? null, Task::SORTABLE_COLUMNS, true) ? $data['sort_by'] : 'id';
         $sortDirection = ($data['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        $tasks = Task::with([
+        $query = Task::with([
             ...$this->listRelations(),
             'orgUnits' => fn ($query) => $query->with(['company:id,name', 'branch:id,name', 'department:id,name', 'team:id,name'])
                 ->orderByRaw("CASE source WHEN 'assignee' THEN 0 WHEN 'member' THEN 1 ELSE 2 END")->orderBy('id'),
         ])
             ->withCount($this->progressCounts())
             ->accessible()
-            ->dataFilter($data)
+            ->dataFilter($data);
+
+        // Grouped lists sort by the group first so each group stays together across pages.
+        $this->orderByGroup($query, $data['group_by'] ?? null);
+
+        $tasks = $query
             ->orderBy("tasks.{$sortBy}", $sortDirection)
             ->orderByDesc('tasks.id')
             ->paginate($data['paginate'] ?? config('app.paginate'));
 
-        // Lets the list offer inline edits only where the server would accept them.
+        $this->addListAbilities($tasks->getCollection());
+
+        return $tasks;
+    }
+
+    /**
+     * How many filtered tasks fall in each group, keyed by the group value
+     * ('none' for tasks without one). Null when the list is not grouped.
+     *
+     * @return array<string, int>|null
+     */
+    public function getTaskGroupCounts(array $data): ?array
+    {
+        $column = Task::GROUPABLE_COLUMNS[$data['group_by'] ?? ''] ?? null;
+        if (! $column) {
+            return null;
+        }
+
+        return Task::accessible()->dataFilter($data)->toBase()
+            ->selectRaw("tasks.{$column} as group_key, count(*) as total")
+            ->groupBy("tasks.{$column}")
+            ->get()
+            ->mapWithKeys(fn ($row) => [(string) ($row->group_key ?? 'none') => (int) $row->total])
+            ->all();
+    }
+
+    /**
+     * Kanban columns: every active status (plus inactive ones that still hold
+     * matching tasks) with its task count and first tasks. Passing
+     * column_status_id with an offset loads more cards for that column only.
+     *
+     * @return array{columns: array<int, array{status: TaskStatus, total: int, tasks: Collection}>, transitions: array<int, array<int, int>>}
+     */
+    public function getTaskBoard(array $data): array
+    {
+        $perColumn = (int) ($data['per_column'] ?? 20);
+        $offset = (int) ($data['offset'] ?? 0);
+        $statusFilter = array_map('intval', (array) ($data['task_status_id'] ?? []));
+        $filters = array_diff_key($data, array_flip(['task_status_id', 'tree_roots', 'group_by', 'page', 'paginate']));
+
+        $totals = Task::accessible()->dataFilter($filters)->toBase()
+            ->selectRaw('tasks.task_status_id, count(*) as total')
+            ->groupBy('tasks.task_status_id')
+            ->pluck('total', 'task_status_id');
+
+        $statuses = TaskStatus::with('nextStatuses:id')->orderBy('display_order')->orderBy('id')->get()
+            ->filter(fn (TaskStatus $status) => $status->is_active || ($totals[$status->id] ?? 0) > 0)
+            ->filter(fn (TaskStatus $status) => ! $statusFilter || in_array($status->id, $statusFilter, true))
+            ->when(! empty($data['column_status_id']), fn (Collection $statuses) => $statuses
+                ->where('id', (int) $data['column_status_id']))
+            ->values();
+
+        $columns = $statuses->map(function (TaskStatus $status) use ($filters, $totals, $perColumn, $offset) {
+            $tasks = Task::with($this->listRelations())
+                ->withCount($this->progressCounts())
+                ->accessible()
+                ->dataFilter($filters)
+                ->where('tasks.task_status_id', $status->id)
+                ->orderByDesc('tasks.priority')
+                ->orderByRaw('tasks.due_date IS NULL')
+                ->orderBy('tasks.due_date')
+                ->orderByDesc('tasks.id')
+                ->offset($offset)
+                ->limit($perColumn)
+                ->get();
+            $this->addListAbilities($tasks);
+
+            return ['status' => $status, 'total' => (int) ($totals[$status->id] ?? 0), 'tasks' => $tasks];
+        });
+
+        $activeStatuses = TaskStatus::where('is_active', true)->get(['id', 'is_active']);
+        $transitions = $statuses->mapWithKeys(fn (TaskStatus $status) => [
+            $status->id => $activeStatuses->filter(fn (TaskStatus $target) => $status->canTransitionTo($target))->pluck('id')->values()->all(),
+        ])->all();
+
+        return ['columns' => $columns->all(), 'transitions' => $transitions];
+    }
+
+    /**
+     * Tasks whose start-to-due span overlaps the window. A task with only one
+     * date is treated as a single day. Dependencies are limited to the tasks
+     * returned, so the timeline never reveals tasks the user cannot see.
+     *
+     * @return array{tasks: Collection, dependencies: Collection, undated_count: int, truncated: bool}
+     */
+    public function getTaskTimeline(array $data): array
+    {
+        $limit = Task::TIMELINE_LIMIT;
+        $filters = array_diff_key($data, array_flip(['tree_roots', 'group_by', 'page', 'paginate', 'from', 'to']));
+
+        $tasks = Task::with([
+            'status:id,name,category,color',
+            'assignee:id,name,code,image',
+            'project:id,code,name',
+            'parent' => fn ($query) => $query->accessible()->select('id', 'code', 'title'),
+        ])
+            ->withCount(['blockedBy as open_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()->open()])
+            ->accessible()
+            ->dataFilter($filters)
+            ->where(fn (Builder $q) => $q->whereNotNull('tasks.start_date')->orWhereNotNull('tasks.due_date'))
+            ->whereRaw('COALESCE(tasks.start_date, tasks.due_date) <= ?', [$data['to']])
+            ->whereRaw('COALESCE(tasks.due_date, tasks.start_date) >= ?', [$data['from']])
+            ->orderByRaw('tasks.project_id IS NULL')
+            ->orderBy('tasks.project_id')
+            ->orderByRaw('COALESCE(tasks.start_date, tasks.due_date)')
+            ->orderBy('tasks.id')
+            ->limit($limit + 1)
+            ->get();
+
+        $truncated = $tasks->count() > $limit;
+        $tasks = $tasks->take($limit)->values();
+        $ids = $tasks->pluck('id');
+
+        $dependencies = DB::table('task_dependencies')
+            ->whereIn('task_id', $ids)
+            ->whereIn('depends_on_id', $ids)
+            ->get(['task_id', 'depends_on_id']);
+
+        $undatedCount = Task::accessible()->dataFilter($filters)
+            ->whereNull('tasks.start_date')
+            ->whereNull('tasks.due_date')
+            ->count();
+
+        return [
+            'tasks' => $tasks,
+            'dependencies' => $dependencies,
+            'undated_count' => $undatedCount,
+            'truncated' => $truncated,
+        ];
+    }
+
+    /**
+     * Put the rows of each group together: statuses in workflow order, higher
+     * priorities first, and tasks without an assignee or project last.
+     */
+    private function orderByGroup(Builder $query, ?string $groupBy): void
+    {
+        match ($groupBy) {
+            'status' => $query->orderBy(
+                TaskStatus::select('display_order')->whereColumn('task_statuses.id', 'tasks.task_status_id'),
+            )->orderBy('tasks.task_status_id'),
+            'priority' => $query->orderByDesc('tasks.priority'),
+            'assignee' => $query->orderByRaw('tasks.assignee_id IS NULL')
+                ->orderBy(Employee::select('name')->whereColumn('employees.id', 'tasks.assignee_id'))
+                ->orderBy('tasks.assignee_id'),
+            'project' => $query->orderByRaw('tasks.project_id IS NULL')
+                ->orderBy(Project::select('name')->whereColumn('projects.id', 'tasks.project_id'))
+                ->orderBy('tasks.project_id'),
+            default => null,
+        };
+    }
+
+    /**
+     * Lets list views offer inline edits and drags only where the server
+     * would accept them.
+     */
+    private function addListAbilities(Collection $tasks): void
+    {
         $user = auth('api')->user();
-        $memberTaskIds = $user->employee_id
+        $memberTaskIds = $user->employee_id && $tasks->isNotEmpty()
             ? DB::table('task_members')->where('employee_id', $user->employee_id)
-                ->whereIn('task_id', $tasks->getCollection()->pluck('id'))->pluck('task_id')->all()
+                ->whereIn('task_id', $tasks->pluck('id'))->pluck('task_id')->all()
             : [];
-        $tasks->getCollection()->each(function (Task $task) use ($user, $memberTaskIds) {
+        $tasks->each(function (Task $task) use ($user, $memberTaskIds) {
             $manage = $task->isManageableBy($user);
             $task->abilities = [
                 'manage' => $manage,
@@ -73,8 +235,6 @@ final class TaskService
                 'following' => null,
             ];
         });
-
-        return $tasks;
     }
 
     /**

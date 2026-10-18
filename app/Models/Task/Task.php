@@ -50,6 +50,21 @@ class Task extends Model
 
     public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'start_date', 'due_date', 'created_at', 'updated_at'];
 
+    /**
+     * List groupings and the column each one groups by.
+     */
+    public const GROUPABLE_COLUMNS = [
+        'status' => 'task_status_id',
+        'priority' => 'priority',
+        'assignee' => 'assignee_id',
+        'project' => 'project_id',
+    ];
+
+    /**
+     * Most tasks one timeline request returns.
+     */
+    public const TIMELINE_LIMIT = 500;
+
     protected $guarded = ['id'];
 
     /**
