@@ -39,6 +39,7 @@ class TaskRequest extends FormRequest
             'department_id' => 'prohibited',
             'team_id' => 'prohibited',
             'parent_id' => 'nullable|integer|exists:tasks,id',
+            'project_id' => 'nullable|integer|exists:projects,id',
             'priority' => ['sometimes', 'integer', Rule::in(array_keys(Task::PRIORITIES))],
             'assignee_id' => ['nullable', 'integer', Rule::exists('employees', 'id')],
             'reviewer_id' => ['nullable', 'integer', Rule::exists('employees', 'id')],
@@ -73,6 +74,7 @@ class TaskRequest extends FormRequest
         return [
             'company_id' => 'company',
             'parent_id' => 'parent task',
+            'project_id' => 'project',
             'assignee_id' => 'assignee',
             'reviewer_id' => 'reviewer',
             'member_ids.*' => 'supporting member',

@@ -11,6 +11,7 @@ use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
+use App\Http\Controllers\v1\Project\ProjectController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
@@ -78,6 +79,16 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::apiResource('gender', GenderController::class)->middleware('permission:gender');
         Route::get('active/genders', [GenderController::class, 'getActiveGender'])->name('gender.active');
         Route::post('gender/rearrange', [GenderController::class, 'rearrange'])->middleware('permission:gender')->name('gender.rearrange');
+    });
+
+    Route::prefix('project')->group(function () {
+        Route::get('active/projects', [ProjectController::class, 'getActiveProject'])->middleware('permission:task.access')->name('project.active');
+        Route::apiResource('project', ProjectController::class)->middleware('permission:project');
+        Route::prefix('project/{project}')->group(function () {
+            Route::post('restore', [ProjectController::class, 'restore'])->middleware('permission:project.destroy')->name('project.restore');
+            Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
+            Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
+        });
     });
 
     Route::prefix('task')->group(function () {

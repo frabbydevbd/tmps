@@ -7,6 +7,7 @@ use App\Models\Organization\Branch;
 use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
+use App\Models\Project\Project;
 use App\Models\User;
 use App\Traits\TracksUserActions;
 use Illuminate\Database\Eloquent\Builder;
@@ -92,6 +93,7 @@ class Task extends Model
             'created_by' => 'integer',
             'assignee_id' => 'integer',
             'reviewer_id' => 'integer',
+            'project_id' => 'integer',
             'department_id' => 'integer',
             'team_id' => 'integer',
             'estimate_minutes' => 'integer',
@@ -143,6 +145,11 @@ class Task extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'assignee_id')->withoutGlobalScopes(['company', 'branch']);
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 
     public function reviewer(): BelongsTo
@@ -419,7 +426,7 @@ class Task extends Model
                 });
             }
 
-            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id'] as $column) {
+            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id', 'project_id'] as $column) {
                 if (! empty($data[$column])) {
                     $q->whereIn("tasks.{$column}", (array) $data[$column]);
                 }

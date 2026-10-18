@@ -305,6 +305,40 @@ class PermissionSeeder extends Seeder
             'slug' => 'task.destroy',
         ]);
 
+        $projectManage = PermissionGroup::updateOrCreate([
+            'name' => 'Project Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Access All Project',
+            'slug' => 'all.project.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Access Project',
+            'slug' => 'project.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Create Project',
+            'slug' => 'project.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Edit Project',
+            'slug' => 'project.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Archive Project',
+            'slug' => 'project.destroy',
+        ]);
+
         $taskStatusManage = PermissionGroup::updateOrCreate([
             'name' => 'Task Status Management',
         ]);

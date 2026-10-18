@@ -34,6 +34,12 @@ class TaskResource extends JsonResource
             'department_id' => $this->when(isset($this->company_id), $this->department_id),
             'team_id' => $this->when(isset($this->company_id), $this->team_id),
             'parent_id' => $this->parent_id,
+            'project_id' => $this->project_id,
+            'project' => $this->whenLoaded('project', fn () => $this->project ? [
+                'id' => $this->project->id,
+                'code' => $this->project->code,
+                'name' => $this->project->name,
+            ] : null),
             'assignee_id' => $this->assignee_id,
             'reviewer_id' => $this->reviewer_id,
             'task_status_id' => $this->task_status_id,

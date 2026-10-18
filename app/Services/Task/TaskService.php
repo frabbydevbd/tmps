@@ -8,6 +8,7 @@ use App\Models\Organization\Branch;
 use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
+use App\Models\Project\Project;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\Task\TaskTag;
@@ -33,7 +34,7 @@ final class TaskService
      */
     private const TRACKED_FIELDS = [
         'title', 'description', 'acceptance_criteria', 'priority', 'start_date', 'due_date',
-        'estimate_minutes', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'reviewer_id',
+        'estimate_minutes', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id',
     ];
 
     public function __construct(
@@ -128,6 +129,11 @@ final class TaskService
 
             $parent = isset($data['parent_id']) ? $this->resolveParent($data['parent_id']) : null;
             $data['company_id'] = $this->resolveHomeCompany($data, $parent, $user);
+            if (! empty($data['project_id'])) {
+                $this->assertProjectAcceptsTasks($data['project_id']);
+            } elseif ($parent?->project_id) {
+                $data['project_id'] = $parent->project_id;
+            }
             $data['priority'] ??= Task::PRIORITY_MEDIUM;
             $depth = $parent ? $this->depthOf($parent) + 1 : 1;
             if ($depth + ($subtasks ? 1 : 0) > Task::MAX_DEPTH) {
@@ -158,6 +164,7 @@ final class TaskService
                     $child = $this->createTaskRecord([
                         'company_id' => $task->company_id,
                         'parent_id' => $task->id,
+                        'project_id' => $task->project_id,
                         'title' => $subtask['title'],
                         'priority' => $subtask['priority'] ?? $task->priority,
                         'estimate_minutes' => $subtask['estimate_minutes'] ?? null,
@@ -341,6 +348,7 @@ final class TaskService
             'due_date' => ! empty($options['include_dates']) ? $original->due_date : null,
             'assignee_id' => $assigneeId,
             'reviewer_id' => $reviewerId,
+            'project_id' => $original->project?->acceptsTasks() ? $original->project_id : null,
             'task_status_id' => $statusId,
             'origin_type' => Task::ORIGIN_DUPLICATE,
             'origin_id' => $original->id,
@@ -458,6 +466,10 @@ final class TaskService
 
             if (array_key_exists('parent_id', $fields) && $fields['parent_id'] !== $locked->parent_id) {
                 $this->assertValidParent($locked, $fields['parent_id']);
+            }
+
+            if (! empty($fields['project_id']) && $fields['project_id'] !== $locked->project_id) {
+                $this->assertProjectAcceptsTasks($fields['project_id']);
             }
 
             $task->fill($fields);
@@ -838,7 +850,7 @@ final class TaskService
      */
     private function normalizeIds(array $data): array
     {
-        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'reviewer_id', 'template_id'] as $field) {
+        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id', 'template_id'] as $field) {
             if (array_key_exists($field, $data)) {
                 $data[$field] = $data[$field] === null ? null : (int) $data[$field];
             }
@@ -875,6 +887,21 @@ final class TaskService
         $assignable = $this->assignableEmployeeQuery()->whereIn('id', $employeeIds)->count();
         if ($assignable !== count($employeeIds)) {
             throw new ApiException('One or more selected employees are inactive or outside your access.', 422);
+        }
+    }
+
+    /**
+     * A task can join a project the user can see that is still open.
+     */
+    private function assertProjectAcceptsTasks(int $projectId): void
+    {
+        $project = Project::accessible()->find($projectId);
+        if (! $project) {
+            throw ValidationException::withMessages(['project_id' => 'The selected project was not found.']);
+        }
+
+        if (! $project->acceptsTasks()) {
+            throw ValidationException::withMessages(['project_id' => 'This project is archived or closed and cannot take new tasks.']);
         }
     }
 
@@ -1026,6 +1053,7 @@ final class TaskService
             'department_id' => Department::class,
             'team_id' => Team::class,
             'parent_id' => Task::class,
+            'project_id' => Project::class,
             default => null,
         };
 
@@ -1035,7 +1063,10 @@ final class TaskService
 
         $record = $model::withoutGlobalScopes()->find($value);
 
-        return ['id' => (int) $value, 'name' => $model === Task::class ? $record?->code : $record?->name];
+        return ['id' => (int) $value, 'name' => match ($model) {
+            Task::class, Project::class => $record?->code,
+            default => $record?->name,
+        }];
     }
 
     /**
@@ -1141,6 +1172,7 @@ final class TaskService
             'assignee:id,name,code,image',
             'tags:id,name,color',
             'parent' => fn ($query) => $query->accessible()->select('id', 'code', 'title'),
+            'project:id,code,name',
             'createdBy:id,name,image,email',
             'updatedBy:id,name,image,email',
         ];
