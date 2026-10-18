@@ -188,8 +188,10 @@ class ProjectDemoSeeder extends Seeder
             $task->isArchived()
                 ? $task->forceFill(['project_id' => $project->id])->saveQuietly()
                 : $this->tasks->applyChanges($task, ['project_id' => $project->id]);
-            Task::where('parent_id', $task->id)->update(['project_id' => $project->id]);
-            Task::whereIn('parent_id', Task::where('parent_id', $task->id)->select('id'))->update(['project_id' => $project->id]);
+            // IDs are read first: MySQL cannot update tasks from a subquery on tasks.
+            $childIds = Task::where('parent_id', $task->id)->pluck('id');
+            $grandchildIds = Task::whereIn('parent_id', $childIds)->pluck('id');
+            Task::whereIn('id', $childIds->merge($grandchildIds))->update(['project_id' => $project->id]);
         }
     }
 
