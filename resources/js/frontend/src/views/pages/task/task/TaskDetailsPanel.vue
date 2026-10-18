@@ -3,7 +3,7 @@ import { usePermissionStore } from "@/store/Permission.js";
 import { TASK_PRIORITIES, priorityColor, useTaskStore } from "@/store/features/task/Task.js";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
-import { avatarColor, dueHint, formatDate, formatEstimate, initials } from "@/views/pages/task/task/taskDisplay.js";
+import { avatarColor, dueHint, effortSummary, formatDate, formatEstimate, formatPoints, initials } from "@/views/pages/task/task/taskDisplay.js";
 
 const props = defineProps({
   task: { type: Object, required: true },
@@ -31,6 +31,19 @@ const saveEstimate = (hours, resolve, reject) => {
   }
   taskStore.patchTask(props.task, { estimate_minutes: minutes }).then(resolve, reject);
 };
+
+const savePoints = (points, resolve, reject) => {
+  const value = points === null || points === "" ? null : Number(points);
+  if (value !== null && (!Number.isInteger(value) || value < 0 || value > 100)) {
+    errorAlert("Enter story points as a whole number from 0 to 100.");
+    reject();
+
+    return;
+  }
+  taskStore.patchTask(props.task, { story_points: value }).then(resolve, reject);
+};
+
+const effort = computed(() => effortSummary(props.task));
 
 const loadProjects = (searchText = "") => taskStore.fetchProjectOptions(searchText ?? "", props.task.project);
 const projectLabel = (project) => (project ? `${project.code} · ${project.name}` : "");
@@ -204,18 +217,42 @@ watch(
 
       <div class="details__label">Estimate</div>
       <div>
-        <InlineEditText
-          :model-value="props.task.estimate_minutes ? +(props.task.estimate_minutes / 60).toFixed(2) : null"
-          :editable="props.editable"
-          type="number"
-          placeholder="Add hours"
-          @save="saveEstimate"
-        >
-          <template #default="{ value }">
-            <span v-if="value">{{ formatEstimate(props.task.estimate_minutes) }}</span>
-            <span v-else class="text-disabled">{{ props.editable ? "Add hours" : "—" }}</span>
-          </template>
-        </InlineEditText>
+        <div class="d-flex align-center flex-wrap column-gap-1">
+          <InlineEditText
+            :model-value="props.task.story_points"
+            :editable="props.editable"
+            type="number"
+            placeholder="Points"
+            @save="savePoints"
+          >
+            <template #default="{ value }">
+              <span v-if="value !== null && value !== undefined" class="font-mono">{{ formatPoints(props.task.story_points) }}</span>
+              <span v-else class="text-disabled">{{ props.editable ? "Add points" : "No points" }}</span>
+            </template>
+          </InlineEditText>
+          <span class="text-disabled">·</span>
+          <span v-if="props.task.logged_minutes !== undefined" class="text-medium-emphasis">
+            {{ props.task.logged_minutes ? formatEstimate(props.task.logged_minutes) : "0h" }} logged of
+          </span>
+          <InlineEditText
+            :model-value="props.task.estimate_minutes ? +(props.task.estimate_minutes / 60).toFixed(2) : null"
+            :editable="props.editable"
+            type="number"
+            placeholder="Add hours"
+            @save="saveEstimate"
+          >
+            <template #default="{ value }">
+              <span v-if="value">{{ formatEstimate(props.task.estimate_minutes) }}</span>
+              <span v-else class="text-disabled">{{ props.editable ? "add hours" : "no estimate" }}</span>
+            </template>
+          </InlineEditText>
+        </div>
+        <template v-if="effort?.percent !== null && effort?.percent !== undefined">
+          <div class="effort-bar" :class="{ 'is-over': effort.isOver }" role="progressbar" :aria-valuenow="effort.percent" aria-valuemin="0" aria-valuemax="100">
+            <span :style="{ inlineSize: `${effort.percent}%` }" />
+          </div>
+          <div class="text-caption" :class="effort.isOver ? 'text-error' : 'text-medium-emphasis'">{{ effort.remaining }}</div>
+        </template>
       </div>
 
       <div class="details__label">Tags</div>
@@ -273,5 +310,23 @@ watch(
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 0.8125rem;
   padding-block-start: 8px;
+}
+.effort-bar {
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  block-size: 5px;
+  margin-block: 6px 3px;
+  max-inline-size: 14rem;
+}
+
+.effort-bar > span {
+  display: block;
+  background: rgb(var(--v-theme-primary));
+  block-size: 100%;
+}
+
+.effort-bar.is-over > span {
+  background: rgb(var(--v-theme-error));
 }
 </style>

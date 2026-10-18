@@ -48,7 +48,9 @@ class Task extends Model
      */
     public const MAX_DEPTH = 5;
 
-    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'start_date', 'due_date', 'created_at', 'updated_at'];
+    public const MAX_STORY_POINTS = 100;
+
+    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'story_points', 'start_date', 'due_date', 'created_at', 'updated_at'];
 
     /**
      * List groupings and the column each one groups by.
@@ -112,6 +114,7 @@ class Task extends Model
             'department_id' => 'integer',
             'team_id' => 'integer',
             'estimate_minutes' => 'integer',
+            'story_points' => 'integer',
             'lock_version' => 'integer',
             'start_date' => 'date',
             'due_date' => 'date',

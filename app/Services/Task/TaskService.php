@@ -34,7 +34,7 @@ final class TaskService
      */
     private const TRACKED_FIELDS = [
         'title', 'description', 'acceptance_criteria', 'priority', 'start_date', 'due_date',
-        'estimate_minutes', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id',
+        'estimate_minutes', 'story_points', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id',
     ];
 
     public function __construct(
@@ -505,6 +505,7 @@ final class TaskService
             'acceptance_criteria' => $original->acceptance_criteria,
             'priority' => $original->priority,
             'estimate_minutes' => $original->estimate_minutes,
+            'story_points' => $original->story_points,
             'start_date' => ! empty($options['include_dates']) ? $original->start_date : null,
             'due_date' => ! empty($options['include_dates']) ? $original->due_date : null,
             'assignee_id' => $assigneeId,

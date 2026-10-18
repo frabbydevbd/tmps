@@ -104,6 +104,7 @@ const emptyForm = {
   start_date: null,
   due_date: null,
   estimate_minutes: null,
+  story_points: null,
   lock_version: 0,
   checklist: [],
   subtasks: [],
@@ -130,6 +131,7 @@ const toForm = (task) => ({
   start_date: task.start_date,
   due_date: task.due_date,
   estimate_minutes: task.estimate_minutes ?? null,
+  story_points: task.story_points ?? null,
   lock_version: task.lock_version,
 });
 
