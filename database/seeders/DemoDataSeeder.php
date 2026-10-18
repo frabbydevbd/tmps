@@ -21,6 +21,7 @@ class DemoDataSeeder extends Seeder
             TaskStatusSeeder::class,
             TaskDemoSeeder::class,
             ProjectDemoSeeder::class,
+            TaskViewDemoSeeder::class,
         ]);
     }
 }
