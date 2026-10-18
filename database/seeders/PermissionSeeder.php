@@ -394,5 +394,21 @@ class PermissionSeeder extends Seeder
             'name' => 'Destroy Task Template',
             'slug' => 'task-template.destroy',
         ]);
+
+        $workloadManage = PermissionGroup::updateOrCreate([
+            'name' => 'Workload Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $workloadManage->id,
+            'name' => 'Access Team Workload',
+            'slug' => 'workload.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $workloadManage->id,
+            'name' => 'Manage Capacity',
+            'slug' => 'workload.edit',
+        ]);
     }
 }

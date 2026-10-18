@@ -19,6 +19,8 @@ use App\Http\Controllers\v1\Task\TaskRecurrenceController;
 use App\Http\Controllers\v1\Task\TaskSavedViewController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use App\Http\Controllers\v1\Task\TaskTemplateController;
+use App\Http\Controllers\v1\Workload\EmployeeCapacityController;
+use App\Http\Controllers\v1\Workload\WorkloadController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login-sso', [AuthController::class, 'loginWithSSO']);
@@ -136,5 +138,13 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
                 Route::delete('dependencies/{dependsOn}', [TaskDependencyController::class, 'destroy'])->whereNumber('dependsOn')->name('task.dependency.destroy');
             });
         });
+    });
+
+    Route::prefix('workload')->group(function () {
+        Route::get('workload', [WorkloadController::class, 'index'])->middleware('permission:workload.access')->name('workload.index');
+        Route::get('employee/{employee}/capacity', [EmployeeCapacityController::class, 'index'])->middleware('permission:workload.access')->name('employee-capacity.index');
+        Route::post('employee/{employee}/capacity', [EmployeeCapacityController::class, 'store'])->middleware('permission:workload.edit')->name('employee-capacity.store');
+        Route::put('capacity/{capacity}', [EmployeeCapacityController::class, 'update'])->middleware('permission:workload.edit')->name('employee-capacity.update');
+        Route::delete('capacity/{capacity}', [EmployeeCapacityController::class, 'destroy'])->middleware('permission:workload.edit')->name('employee-capacity.destroy');
     });
 });

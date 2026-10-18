@@ -13,6 +13,7 @@ use App\Http\Resources\Task\TaskStatusResource;
 use App\Models\Task\Task;
 use App\Services\Task\TaskBulkService;
 use App\Services\Task\TaskService;
+use App\Services\Workload\WorkloadService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -210,14 +211,28 @@ class TaskController extends Controller
         return successResponse($this->service->getAllActiveTag($filters));
     }
 
-    public function assignableEmployees(Request $request): JsonResponse
+    /**
+     * With with_workload, each person also carries their load for the window
+     * (this week by default) so the picker can warn before overloading them.
+     */
+    public function assignableEmployees(Request $request, WorkloadService $workloadService): JsonResponse
     {
         $filters = $request->validate([
             'company_id' => 'nullable|integer',
             'search_data' => 'nullable|string|max:255',
+            'with_workload' => 'nullable|boolean',
+            'from' => 'nullable|date_format:Y-m-d|required_with:to',
+            'to' => 'nullable|date_format:Y-m-d|after_or_equal:from',
         ]);
 
-        $employees = $this->service->getAssignableEmployees($filters)->map(fn ($employee) => [
+        $employees = $this->service->getAssignableEmployees($filters);
+        $workload = collect();
+        if ($request->boolean('with_workload')) {
+            [$from, $to] = $workloadService->window($filters);
+            $workload = $workloadService->summarize($employees, $from, $to);
+        }
+
+        $employees = $employees->map(fn ($employee) => [
             'id' => $employee->id,
             'name' => $employee->name,
             'code' => $employee->code,
@@ -225,6 +240,11 @@ class TaskController extends Controller
             'company' => $employee->company?->only(['id', 'name']),
             'department' => $employee->department?->only(['id', 'name']),
             'team' => $employee->team?->only(['id', 'name']),
+            ...($workload->has($employee->id) ? [
+                'workload' => collect($workload[$employee->id])->only([
+                    'capacity_minutes', 'assigned_minutes', 'available_minutes', 'load_percent', 'status',
+                ]),
+            ] : []),
         ]);
 
         return response()->json(['data' => $employees]);
