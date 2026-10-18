@@ -115,6 +115,7 @@ const FIELD_LABELS = {
   department_id: "Department",
   team_id: "Team",
   parent_id: "Parent task",
+  project_id: "Project",
   assignee_id: "Assignee",
   reviewer_id: "Reviewer",
   task_status_id: "Status",

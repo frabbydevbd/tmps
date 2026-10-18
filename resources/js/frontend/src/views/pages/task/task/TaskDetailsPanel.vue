@@ -1,4 +1,5 @@
 <script setup>
+import { usePermissionStore } from "@/store/Permission.js";
 import { TASK_PRIORITIES, priorityColor, useTaskStore } from "@/store/features/task/Task.js";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
@@ -10,6 +11,7 @@ const props = defineProps({
 });
 
 const taskStore = useTaskStore();
+const canOpenProjects = computed(() => usePermissionStore().getPermission.project?.access);
 const due = computed(() => dueHint(props.task));
 const people = computed(() => [props.task.assignee, props.task.reviewer, ...(props.task.members ?? []), ...(props.task.followers ?? [])].filter(Boolean));
 
@@ -28,6 +30,9 @@ const saveEstimate = (hours, resolve, reject) => {
   taskStore.patchTask(props.task, { estimate_minutes: minutes }).then(resolve, reject);
 };
 
+const loadProjects = (searchText = "") => taskStore.fetchProjectOptions(searchText ?? "", props.task.project);
+const projectLabel = (project) => (project ? `${project.code} · ${project.name}` : "");
+
 const unitLabel = (unit) =>
   [unit.department?.name, unit.team?.name, unit.branch?.name].filter(Boolean).join(" · ") || "Whole company";
 
@@ -44,6 +49,33 @@ watch(
       <VCardTitle>Details</VCardTitle>
     </VCardItem>
     <VCardText class="details">
+      <div class="details__label">Project</div>
+      <div>
+        <AppAutocomplete
+          v-if="props.editable"
+          :model-value="props.task.project_id"
+          :items="taskStore.projectOptions.length ? taskStore.projectOptions : [props.task.project].filter(Boolean)"
+          :item-title="projectLabel"
+          item-value="id"
+          placeholder="No project"
+          density="compact"
+          clearable
+          no-filter
+          no-data-text="No open projects found"
+          @update:focused="$event && loadProjects()"
+          @update:search="loadProjects"
+          @update:model-value="($event ?? null) !== props.task.project_id && save({ project_id: $event ?? null })"
+        />
+        <RouterLink
+          v-else-if="props.task.project && canOpenProjects"
+          :to="{ name: 'project-project-id', params: { id: props.task.project.id } }"
+        >
+          {{ projectLabel(props.task.project) }}
+        </RouterLink>
+        <span v-else-if="props.task.project">{{ projectLabel(props.task.project) }}</span>
+        <span v-else class="text-disabled">No project</span>
+      </div>
+
       <div class="details__label">Assignee</div>
       <div>
         <EmployeePicker

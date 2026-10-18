@@ -14,7 +14,13 @@ export default [
   },
   {
     heading: "Work Management",
-    permission: ["task", "taskTemplate"],
+    permission: ["project", "task", "taskTemplate"],
+  },
+  {
+    title: "Projects",
+    icon: { icon: "tabler-briefcase" },
+    to: { name: "project-project" },
+    permission: "project",
   },
   {
     title: "Tasks",

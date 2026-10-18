@@ -19,8 +19,13 @@ import {
   formatDate,
   initials,
 } from "@/views/pages/task/task/taskDisplay.js";
-import { onMounted } from "vue";
+import { onBeforeUnmount, onMounted } from "vue";
 import { useDisplay } from "vuetify";
+
+const props = defineProps({
+  // Shows only this project's tasks; new top-level tasks join the project.
+  projectId: { type: Number, default: null },
+});
 
 const { smAndDown } = useDisplay();
 const route = useRoute();
@@ -31,6 +36,11 @@ const taskPermission = computed(() => permission.getPermission.task);
 const taskStore = useTaskStore();
 const tasks = computed(() => taskStore.getTasks);
 const search = taskStore.search;
+// Set before the filter watcher exists so the first load is not repeated.
+if (props.projectId) {
+  search.project_id = props.projectId;
+  taskStore.contextProjectId = props.projectId;
+}
 
 const taskStatusStore = useTaskStatusStore();
 const statuses = computed(() => taskStatusStore.getActiveTaskStatuses);
@@ -48,6 +58,7 @@ const isFilterMenuOpen = ref(false);
 const moreFilterCount = computed(() =>
   [
     search.company_id, search.branch_id, search.department_id, search.team_id, search.unassigned, search.blocked, search.archived,
+    props.projectId ? null : search.project_id,
     ...(smAndDown.value ? [search.task_status_id, search.priority, search.tag] : []),
   ].filter((value) => value !== null && value !== undefined && value !== "").length,
 );
@@ -125,6 +136,10 @@ const emptyState = computed(() => {
     return ["No tasks match these filters", "Try removing a filter or searching for something else."];
   }
 
+  if (props.projectId && !search.involvement) {
+    return ["No tasks in this project yet", "Add the first task above, or move an existing task here from its details."];
+  }
+
   return EMPTY_MESSAGES[search.involvement] ?? ["No tasks yet", "Create the first task to start tracking work."];
 });
 
@@ -141,6 +156,7 @@ const clearFilters = () => {
     task_status_id: null,
     priority: null,
     archived: null,
+    project_id: props.projectId ?? null,
   });
 };
 
@@ -173,6 +189,7 @@ watch(
     search.branch_id,
     search.department_id,
     search.team_id,
+    search.project_id,
     search.category,
     search.overdue,
     search.due_from,
@@ -224,6 +241,13 @@ onMounted(() => {
   getTasks();
   taskStatusStore.fetchActive();
   commonStore.fetchActiveCompanies();
+  if (!props.projectId) taskStore.fetchProjectOptions();
+});
+
+onBeforeUnmount(() => {
+  if (!props.projectId) return;
+  search.project_id = null;
+  taskStore.contextProjectId = null;
 });
 </script>
 
@@ -234,7 +258,7 @@ onMounted(() => {
         <div>
           <h5 class="text-h5">Tasks</h5>
           <div class="text-body-2 text-medium-emphasis">
-            Plan, assign and track work across your teams.
+            {{ props.projectId ? "Work in this project that you can see." : "Plan, assign and track work across your teams." }}
           </div>
         </div>
         <VSpacer />
@@ -360,6 +384,20 @@ onMounted(() => {
                 class="mb-3"
                 @update:model-value="search.blocked = $event ? 1 : null"
               />
+              <template v-if="!props.projectId">
+                <div class="text-caption text-medium-emphasis mb-1">PROJECT</div>
+                <AppAutocomplete
+                  v-model="search.project_id"
+                  density="compact"
+                  placeholder="Any project"
+                  clearable
+                  :items="taskStore.projectOptions"
+                  :item-title="(project) => `${project.code} · ${project.name}`"
+                  item-value="id"
+                  prepend-inner-icon="tabler-briefcase"
+                  class="mb-4"
+                />
+              </template>
               <div class="text-caption text-medium-emphasis mb-1">ORGANIZATION</div>
               <div class="d-flex flex-column gap-2">
                 <AppAutocomplete v-model="search.company_id" density="compact" placeholder="Any company" clearable :items="companies" item-title="name" item-value="id" prepend-inner-icon="tabler-building" />

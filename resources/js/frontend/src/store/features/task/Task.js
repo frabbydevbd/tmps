@@ -10,6 +10,7 @@ const api = new ApiCrud({
   branch_id: null,
   department_id: null,
   team_id: null,
+  project_id: null,
   unassigned: null,
   tree_roots: null,
   involvement: null,
@@ -48,6 +49,7 @@ const emptyForm = {
   acceptance_criteria: null,
   company_id: null,
   parent_id: null,
+  project_id: null,
   priority: 2,
   assignee_id: null,
   reviewer_id: null,
@@ -73,6 +75,7 @@ const toForm = (task) => ({
   description: task.description ?? null,
   acceptance_criteria: task.acceptance_criteria ?? null,
   parent_id: task.parent_id,
+  project_id: task.project_id ?? null,
   priority: task.priority?.value ?? 2,
   assignee_id: task.assignee_id,
   reviewer_id: task.reviewer_id ?? null,
@@ -122,6 +125,9 @@ export const useTaskStore = defineStore("TaskStore", {
     tagOptions: [],
     templateOptions: [],
     createContext: null,
+    // Set while a project's task list is shown: new top-level tasks join that project.
+    contextProjectId: null,
+    projectOptions: [],
     isQuickCreateOpen: false,
     quickCreateParent: null,
     draftTemplateName: null,
@@ -294,7 +300,11 @@ export const useTaskStore = defineStore("TaskStore", {
     async quickCreate(payload, parent = null) {
       const response = await $api(parent ? `/task/task/${parent.id}/subtasks` : "/task/task", {
         method: "POST",
-        body: { ...payload, request_id: newRequestId() },
+        body: {
+          ...(parent || !this.contextProjectId ? {} : { project_id: this.contextProjectId }),
+          ...payload,
+          request_id: newRequestId(),
+        },
       });
       if (this.tasks?.data) this.get();
       if (parent && this.task?.id === parent.id) this.refreshTask();
@@ -444,11 +454,18 @@ export const useTaskStore = defineStore("TaskStore", {
 
     create(defaults = {}) {
       this.form.reset();
-      Object.assign(this.form, defaults, { request_id: newRequestId() });
+      Object.assign(this.form, { project_id: this.contextProjectId }, defaults, { request_id: newRequestId() });
       this.knownEmployees = [];
       this.draftTemplateName = null;
       this.draftTemplateCompany = null;
       this.isDialogVisible = true;
+    },
+
+    /** Open projects the user can see; the task's current project stays listed. */
+    async fetchProjectOptions(searchText = "", current = null) {
+      const { data } = await api.get("/project/active/projects", { search_data: searchText });
+      const options = data.data ?? [];
+      this.projectOptions = current && !options.some((project) => project.id === current.id) ? [current, ...options] : options;
     },
 
     async fetchTemplateOptions(companyId) {
