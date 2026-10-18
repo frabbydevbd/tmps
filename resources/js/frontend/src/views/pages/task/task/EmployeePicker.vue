@@ -1,5 +1,6 @@
 <script setup>
 import ApiCrud from "@/@core/utils/api/ApiCrud";
+import { formatHours, workloadStatus } from "@/store/features/workload/Workload.js";
 import { avatarColor, initials } from "@/views/pages/task/task/taskDisplay.js";
 
 const props = defineProps({
@@ -17,6 +18,8 @@ const props = defineProps({
   // Open the suggestion list right away (e.g. inside a list-row menu).
   startOpen: { type: Boolean, default: false },
   errorMessages: { type: [String, Array], default: undefined },
+  // Show each person's load this week and warn when picking someone who is full.
+  showWorkload: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -43,12 +46,28 @@ const describe = (employee) =>
 const search = async (text = "") => {
   isLoading.value = true;
   try {
-    const { data } = await api.get("/task/assignable-employees", { search_data: text });
+    const { data } = await api.get("/task/assignable-employees", {
+      search_data: text,
+      with_workload: props.showWorkload ? 1 : null,
+    });
     results.value = data.data;
   } finally {
     isLoading.value = false;
   }
 };
+const loadLabel = (workload) => (workload.load_percent === null ? "Over" : `${workload.load_percent}%`);
+
+// Assigning is never blocked; the field only warns about people who are full this week.
+const workloadHint = computed(() => {
+  if (!props.showWorkload || props.multiple || !props.modelValue) return undefined;
+  const workload = items.value.find((employee) => employee.id === props.modelValue)?.workload;
+  if (!workload || !["over", "busy"].includes(workload.status)) return undefined;
+
+  return workload.status === "over"
+    ? `Over capacity this week: ${formatHours(workload.assigned_minutes)} of ${formatHours(workload.capacity_minutes)} assigned.`
+    : `Nearly full this week: ${formatHours(Math.max(0, workload.available_minutes))} free.`;
+});
+
 const searchLater = debounce((text) => search(text ?? ""), 300);
 
 // Vuetify autocompletes do not re-emit native focus events, so load the first
@@ -81,6 +100,9 @@ onMounted(async () => {
     :autofocus="props.autofocus"
     :loading="isLoading"
     :error-messages="props.errorMessages"
+    :hint="workloadHint"
+    :persistent-hint="!!workloadHint"
+    :class="{ 'workload-warning': workloadHint }"
     no-filter
     no-data-text="No people found in your scope"
     @update:focused="loadFirstPage"
@@ -95,6 +117,14 @@ onMounted(async () => {
           <VAvatar :color="avatarColor(item.raw.id)" variant="tonal" size="30" class="me-2">
             <span class="text-sm">{{ initials(item.raw.name) }}</span>
           </VAvatar>
+        </template>
+        <template v-if="props.showWorkload && item.raw.workload" #append>
+          <VChip size="x-small" variant="tonal" :color="workloadStatus(item.raw.workload.status).color" class="font-mono">
+            {{ loadLabel(item.raw.workload) }}
+          </VChip>
+          <VTooltip activator="parent" location="end">
+            This week: {{ formatHours(item.raw.workload.assigned_minutes) }} of {{ formatHours(item.raw.workload.capacity_minutes) }} assigned
+          </VTooltip>
         </template>
       </VListItem>
     </template>
@@ -111,3 +141,10 @@ onMounted(async () => {
     </template>
   </AppAutocomplete>
 </template>
+
+<style scoped>
+.workload-warning :deep(.v-messages) {
+  color: rgb(var(--v-theme-warning));
+  opacity: 1;
+}
+</style>

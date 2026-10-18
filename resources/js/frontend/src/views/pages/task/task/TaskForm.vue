@@ -175,6 +175,7 @@ watch(
             <v-col cols="12" md="6">
               <EmployeePicker
                 v-model="form.assignee_id"
+                show-workload
                 label="Primary assignee"
                 placeholder="Unassigned"
                 :error-messages="form.errors.get('assignee_id')"

@@ -83,6 +83,7 @@ watch(
         <EmployeePicker
           v-if="props.editable"
           :model-value="props.task.assignee_id"
+          show-workload
           :known="people"
           placeholder="Unassigned"
           density="compact"

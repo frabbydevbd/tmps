@@ -77,6 +77,10 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      workload: {
+        access: false,
+        edit: false,
+      },
     },
   }),
 
@@ -162,6 +166,10 @@ export const usePermissionStore = defineStore({
             create: false,
             edit: false,
             delete: false,
+          },
+          workload: {
+            access: false,
+            edit: false,
           },
         };
 
@@ -250,6 +258,8 @@ export const usePermissionStore = defineStore({
             permissions.taskTemplate.edit = true;
           if (permission.slug === "task-template.destroy")
             permissions.taskTemplate.delete = true;
+          if (permission.slug === "workload.access") permissions.workload.access = true;
+          if (permission.slug === "workload.edit") permissions.workload.edit = true;
         });
 
         this.permissions = permissions;

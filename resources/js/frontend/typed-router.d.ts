@@ -40,5 +40,6 @@ declare module 'vue-router/auto-routes' {
     'task-task-status': RouteRecordInfo<'task-task-status', '/task/task-status', Record<never, never>, Record<never, never>>,
     'task-task-template': RouteRecordInfo<'task-task-template', '/task/task-template', Record<never, never>, Record<never, never>>,
     'two-factor-challenge': RouteRecordInfo<'two-factor-challenge', '/two-factor-challenge', Record<never, never>, Record<never, never>>,
+    'workload-workload': RouteRecordInfo<'workload-workload', '/workload/workload', Record<never, never>, Record<never, never>>,
   }
 }
