@@ -2,3 +2,421 @@
 .swal2-container{
     z-index: 9999;
 }
+
+// ---------------------------------------------------------------------------
+// Work Management design system: warm neutral canvas, dark sidebar, flat
+// bordered cards, Instrument Sans with IBM Plex Mono for codes and numbers.
+// ---------------------------------------------------------------------------
+:root {
+  --font-mono: "IBM Plex Mono", ui-monospace, sfmono-regular, menlo, monospace;
+  --wm-sidebar: #16171b;
+  --wm-sidebar-hover: #1f2026;
+  --wm-sidebar-active: #2a2b33;
+  --wm-sidebar-line: #26272d;
+  --wm-sidebar-text: #9a9ca6;
+  --wm-sidebar-heading: #63656f;
+  --wm-line: rgba(var(--v-border-color), var(--v-border-opacity));
+  --wm-line-soft: rgba(var(--v-border-color), 0.07);
+  --wm-subtle: rgba(var(--v-theme-on-surface), 0.02);
+  --wm-muted: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono {
+  font-family: var(--font-mono) !important;
+  font-feature-settings: "tnum";
+}
+
+// Buttons, tabs and chips read as normal text, not shouting labels.
+.v-btn,
+.v-tab.v-btn {
+  letter-spacing: normal !important;
+  text-transform: none !important;
+}
+
+.v-btn:not(.v-btn--icon) {
+  font-weight: 600;
+}
+
+.v-chip {
+  font-weight: 600;
+}
+
+.v-chip.v-chip--size-small {
+  --v-chip-height: 22px;
+
+  font-size: 11.5px;
+}
+
+.v-chip.v-chip--size-x-small {
+  font-size: 11px;
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar
+// ---------------------------------------------------------------------------
+.app-shell .layout-vertical-nav {
+  background: var(--wm-sidebar) !important;
+  box-shadow: none !important;
+  color: var(--wm-sidebar-text);
+
+  .nav-header {
+    padding: 0 !important;
+    border-block-end: 1px solid var(--wm-sidebar-line);
+    margin: 0 !important;
+    min-block-size: 58px;
+  }
+
+  .vertical-nav-items-shadow {
+    display: none;
+  }
+
+  .nav-items {
+    padding-block: 10px !important;
+    padding-inline: 10px !important;
+  }
+
+  .nav-section-title {
+    padding: 0 !important;
+    margin: 0 !important;
+    block-size: auto !important;
+    line-height: 1.2 !important;
+    min-block-size: 0 !important;
+    color: var(--wm-sidebar-heading) !important;
+    font-size: 10px !important;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    padding-block: 14px 6px !important;
+    padding-inline: 8px !important;
+    text-transform: uppercase;
+
+    &:first-child {
+      padding-block-start: 4px !important;
+    }
+
+    .placeholder-icon {
+      display: none;
+    }
+  }
+
+  .nav-link,
+  .nav-group {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .nav-link > a,
+  .nav-group > .nav-group-label {
+    border-radius: 7px !important;
+    margin: 0 0 1px !important;
+    background: transparent !important;
+    block-size: auto !important;
+    box-shadow: none !important;
+    color: var(--wm-sidebar-text) !important;
+    font-size: 13px;
+    gap: 10px;
+    padding-block: 7px !important;
+    padding-inline: 8px !important;
+
+    &:hover {
+      background: var(--wm-sidebar-hover) !important;
+      color: #e7e7ea !important;
+    }
+
+    .nav-item-icon {
+      color: inherit !important;
+      font-size: 17px !important;
+      margin-inline-end: 0 !important;
+      opacity: 0.9;
+    }
+
+    .nav-item-title {
+      color: inherit !important;
+    }
+  }
+
+  .nav-link > a.router-link-active,
+  .nav-group.active > .nav-group-label {
+    background: var(--wm-sidebar-active) !important;
+    box-shadow: inset 2px 0 0 rgb(var(--v-theme-primary)) !important;
+    color: #fff !important;
+    font-weight: 600;
+
+    i {
+      color: #fff !important;
+    }
+  }
+
+  .nav-group.open > .nav-group-label {
+    color: #e7e7ea !important;
+  }
+
+  // Second-level links sit under their group, without bullet circles.
+  .nav-group .nav-group-children .nav-link > a {
+    padding-inline-start: 35px !important;
+
+    .nav-item-icon {
+      display: none;
+    }
+  }
+
+  .nav-item-badge {
+    border-radius: 20px !important;
+    background: var(--wm-sidebar-line) !important;
+    color: #8a8b93 !important;
+    font-family: var(--font-mono);
+    font-size: 10px !important;
+    padding-block: 1px !important;
+    padding-inline: 6px !important;
+  }
+}
+
+.app-brand {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  inline-size: 100%;
+  min-block-size: 58px;
+  padding-block: 12px;
+  padding-inline: 16px;
+
+  .app-brand__logo {
+    display: block;
+    block-size: 24px;
+    inline-size: auto;
+    max-inline-size: 100%;
+    object-fit: contain;
+    object-position: left center;
+  }
+
+  .app-brand__caption {
+    color: #7e808b;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Top bar
+// ---------------------------------------------------------------------------
+.app-shell .layout-navbar {
+  border-block-end: 1px solid var(--wm-line);
+  background: rgb(var(--v-theme-surface)) !important;
+  box-shadow: none !important;
+
+  .navbar-content-container {
+    padding-inline: 18px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}
+
+.app-topbar {
+  display: flex;
+  align-items: center;
+  block-size: 100%;
+  gap: 12px;
+  min-inline-size: 0;
+
+  .app-topbar__new {
+    block-size: 32px !important;
+  }
+
+  .topbar-search {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--wm-line);
+    border-radius: 8px;
+    background: rgba(var(--v-theme-on-surface), 0.02);
+    block-size: 32px;
+    color: rgba(var(--v-theme-on-surface), 0.45);
+    font-size: 12.5px;
+    gap: 8px;
+    inline-size: 290px;
+    padding-inline: 10px 6px;
+
+    &:hover {
+      border-color: rgba(var(--v-border-color), 0.25);
+    }
+
+    .topbar-search__text {
+      flex: 1;
+      text-align: start;
+    }
+
+    kbd {
+      border: 1px solid var(--wm-line);
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding-inline: 5px;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Canvas, cards and tables
+// ---------------------------------------------------------------------------
+.app-shell .layout-page-content {
+  padding-block: 22px 28px !important;
+}
+
+.app-shell .layout-page-content .v-card:not(.v-card--flat, .v-card--variant-text, .v-card--variant-tonal) {
+  border: 1px solid var(--wm-line);
+  border-radius: 10px;
+  box-shadow: none !important;
+}
+
+.app-shell .layout-page-content .v-card--variant-outlined {
+  border-color: var(--wm-line);
+}
+
+.v-table {
+  font-size: 13px;
+
+  > .v-table__wrapper > table > thead > tr > th {
+    background: var(--v-table-header-color) !important;
+    block-size: 38px !important;
+    border-block-end: 1px solid var(--wm-line-soft) !important;
+    color: rgba(var(--v-theme-on-surface), 0.5) !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.06em !important;
+    text-transform: uppercase !important;
+  }
+
+  > .v-table__wrapper > table > tbody > tr > td {
+    border-block-end: 1px solid var(--wm-line-soft) !important;
+  }
+
+  > .v-table__wrapper > table > tbody > tr:hover > td {
+    background: var(--wm-subtle);
+  }
+}
+
+// Inputs: quiet fields on a light fill, as in the design's search box.
+.app-shell .layout-page-content .v-field--variant-outlined {
+  --v-field-border-opacity: 0.13;
+}
+
+.v-tabs .v-tab {
+  font-weight: 500;
+}
+
+// Page header used above cards: big title, muted summary, actions on the right.
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-block-end: 16px;
+
+  .page-header__title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+  }
+
+  .page-header__subtitle {
+    margin: 4px 0 0;
+    color: var(--wm-muted);
+    font-size: 13px;
+  }
+
+  .page-header__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
+}
+
+// Segmented control (List / Board / Timeline, Table / Grid).
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--wm-line);
+  border-radius: 9px;
+  background: rgb(var(--v-theme-surface));
+  gap: 4px;
+  padding: 3px;
+
+  button {
+    border-radius: 7px;
+    color: rgba(var(--v-theme-on-surface), 0.55);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding-block: 5px;
+    padding-inline: 12px;
+
+    &:hover {
+      color: rgb(var(--v-theme-on-surface));
+    }
+
+    &.is-active {
+      background: rgba(var(--v-theme-on-surface), 0.06);
+      color: rgb(var(--v-theme-on-surface));
+      font-weight: 600;
+    }
+  }
+}
+
+// Filter card: compact padding like the design's toolbar card.
+.app-shell .layout-page-content .filter-bar {
+  padding-block: 11px !important;
+  padding-inline: 13px !important;
+}
+
+// Filter bar facet buttons: "Status  All statuses ▾".
+.facet-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--wm-line);
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface));
+  block-size: 32px;
+  font-size: 12.5px;
+  gap: 7px;
+  padding-inline: 11px;
+  white-space: nowrap;
+
+  .facet-btn__label {
+    color: var(--wm-muted);
+  }
+
+  .facet-btn__value {
+    font-weight: 600;
+  }
+
+  &.is-active {
+    border-color: rgb(var(--v-theme-primary));
+    background: rgba(var(--v-theme-primary), 0.07);
+  }
+}
+
+.facet-count {
+  border-radius: 20px;
+  background: rgb(var(--v-theme-primary));
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  min-inline-size: 16px;
+  padding-inline: 5px;
+  text-align: center;
+}
+
+// Mono key badge, e.g. task codes in tables.
+.code-key {
+  color: rgb(var(--v-theme-primary));
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+}

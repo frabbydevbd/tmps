@@ -1,19 +1,15 @@
 <script setup>
 import navItems from "@/navigation/vertical";
-import { themeConfig } from "@themeConfig";
+import logoDark from "@images/logodark.png";
 
 // Components
-import Footer from "@/layouts/components/Footer.vue";
+import AppBreadcrumb from "@/layouts/components/AppBreadcrumb.vue";
 import NavSearchBar from "@/layouts/components/NavSearchBar.vue";
-import NavbarShortcuts from "@/layouts/components/NavbarShortcuts.vue";
-import NavbarThemeSwitcher from "@/layouts/components/NavbarThemeSwitcher.vue";
-import UserProfile from "@/layouts/components/UserProfile.vue";
-import NavBarI18n from "@core/components/I18n.vue";
+import SidebarUser from "@/layouts/components/SidebarUser.vue";
 
 // @layouts plugin
 import { usePermissionStore } from "@/store/Permission";
 import { VerticalNavLayout } from "@layouts";
-import TheCustomizer from "@/@core/components/TheCustomizer.vue";
 
 const permissions = usePermissionStore();
 
@@ -80,47 +76,71 @@ const permissionNavItems = computed(() => {
 
   return navItemsData;
 });
+
+// Quick "New" menu in the top bar; each target page opens its create form.
+const newItems = computed(() => {
+  const permission = permissions.getPermission;
+
+  return [
+    permission.task?.create && { title: "Task", icon: "tabler-checkbox", to: { name: "task-task", query: { new: "1" } } },
+    permission.project?.create && { title: "Project", icon: "tabler-briefcase", to: { name: "project-project", query: { new: "1" } } },
+  ].filter(Boolean);
+});
 </script>
 
 <template>
-  <VerticalNavLayout :nav-items="permissionNavItems">
-    <!-- 👉 navbar -->
+  <VerticalNavLayout :nav-items="permissionNavItems" class="app-shell">
+    <!-- 👉 Brand -->
+    <template #vertical-nav-header>
+      <RouterLink to="/" class="app-brand">
+        <img :src="logoDark" alt="Creative Business Group" class="app-brand__logo">
+        <span class="app-brand__caption">Work Management</span>
+      </RouterLink>
+    </template>
+
+    <!-- 👉 Signed-in user -->
+    <template #after-vertical-nav-items>
+      <SidebarUser />
+    </template>
+
+    <!-- 👉 Top bar -->
     <template #navbar="{ toggleVerticalOverlayNavActive }">
-      <div class="d-flex h-100 align-center">
+      <div class="app-topbar">
         <IconBtn
           id="vertical-nav-toggle-btn"
-          class="ms-n3 d-lg-none"
+          class="d-lg-none"
+          size="small"
           @click="toggleVerticalOverlayNavActive(true)"
         >
-          <VIcon size="26" icon="tabler-menu-2" />
+          <VIcon size="22" icon="tabler-menu-2" />
         </IconBtn>
 
-        <NavSearchBar class="ms-lg-n3" />
+        <AppBreadcrumb />
 
         <VSpacer />
 
-        <NavBarI18n
-          v-if="
-            themeConfig.app.i18n.enable &&
-            themeConfig.app.i18n.langConfig?.length
-          "
-          :languages="themeConfig.app.i18n.langConfig"
-        />
-        <NavbarThemeSwitcher />
-        <NavbarShortcuts class="me-2" />
-        <UserProfile />
+        <NavSearchBar class="d-none d-md-flex" />
+
+        <VMenu v-if="newItems.length" location="bottom end">
+          <template #activator="{ props: menuProps }">
+            <VBtn v-bind="menuProps" size="small" prepend-icon="tabler-plus" class="app-topbar__new">
+              New
+            </VBtn>
+          </template>
+          <VList min-width="200">
+            <VListItem
+              v-for="item in newItems"
+              :key="item.title"
+              :prepend-icon="item.icon"
+              :title="item.title"
+              :to="item.to"
+            />
+          </VList>
+        </VMenu>
       </div>
     </template>
 
     <!-- 👉 Pages -->
     <slot />
-
-    <!-- 👉 Footer -->
-    <template #footer>
-      <Footer />
-    </template>
-
-    <!-- 👉 Customizer -->
-    <TheCustomizer />
   </VerticalNavLayout>
 </template>

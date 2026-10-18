@@ -1,16 +1,11 @@
 export default [
   {
-    heading: "Dashboard & Report",
+    heading: "Overview",
   },
   {
     title: "Dashboard",
-    icon: { icon: "tabler-chart-histogram" },
-    children: [
-      {
-        title: "Dashboard",
-        to: { name: "root" },
-      },
-    ],
+    icon: { icon: "tabler-layout-dashboard" },
+    to: { name: "root" },
   },
   {
     heading: "Work Management",
@@ -18,13 +13,13 @@ export default [
   },
   {
     title: "Projects",
-    icon: { icon: "tabler-briefcase" },
+    icon: { icon: "tabler-folder" },
     to: { name: "project-project" },
     permission: "project",
   },
   {
     title: "Tasks",
-    icon: { icon: "tabler-checklist" },
+    icon: { icon: "tabler-list-check" },
     to: { name: "task-task" },
     permission: "task",
   },
@@ -35,11 +30,11 @@ export default [
     permission: "taskTemplate",
   },
   {
-    heading: "Employee",
+    heading: "People",
     permission: ["employee"],
   },
   {
-    title: "Employee",
+    title: "Employees",
     icon: { icon: "tabler-users" },
     to: { name: "employee-employee" },
     permission: "employee",
@@ -55,70 +50,55 @@ export default [
     ],
   },
   {
-    title: "Company",
+    title: "Companies",
     icon: { icon: "tabler-building" },
     to: { name: "organization-company" },
     permission: "company",
   },
   {
-    title: "Branch",
+    title: "Branches",
     icon: { icon: "tabler-building-store" },
     to: { name: "organization-branch" },
     permission: "branch",
   },
   {
-    title: "Department",
+    title: "Departments",
     icon: { icon: "tabler-sitemap" },
-    children: [
-      {
-        title: "Department",
-        to: { name: "organization-department" },
-        permission: "department",
-      },
-    ],
+    to: { name: "organization-department" },
+    permission: "department",
   },
   {
-    title: "Team",
+    title: "Teams",
     icon: { icon: "tabler-users-group" },
-    children: [
-      {
-        title: "Team",
-        to: { name: "organization-team" },
-        permission: "team",
-      },
-    ],
+    to: { name: "organization-team" },
+    permission: "team",
   },
   {
-    title: "Designation",
+    title: "Designations",
     icon: { icon: "tabler-id-badge-2" },
-    children: [
-      {
-        title: "Designation",
-        to: { name: "organization-designation" },
-        permission: "designation",
-      },
-    ],
+    to: { name: "organization-designation" },
+    permission: "designation",
   },
   {
-    heading: "Configarations",
+    heading: "Settings",
     permission: ["role", "gender", "taskStatus"],
   },
   {
-    title: "Setting",
+    title: "Settings",
     icon: { icon: "tabler-settings" },
     children: [
       {
-        title: "Role",
+        title: "Roles",
         to: { name: "setting-role" },
         permission: "role",
       },
       {
-        title: "Gender",
+        title: "Genders",
         to: { name: "configuration-gender" },
         permission: "gender",
       },
       {
-        title: "Task Status",
+        title: "Task Statuses",
         to: { name: "task-task-status" },
         permission: "taskStatus",
       },

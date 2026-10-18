@@ -23,7 +23,7 @@ export default {
     color: 'primary',
   },
   VChip: {
-    label: true,
+    label: false,
   },
   VDataTable: {
     VPagination: {

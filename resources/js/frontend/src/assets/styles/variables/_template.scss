@@ -1,6 +1,8 @@
-@forward "@core/scss/template/variables";
-
-// ℹ️ Remove above import and uncomment below to override core variables.
-// @forward "@core/scss/template/variables" with (
-//   $<variable-name>: <variable-value>
-// )
+// Design shell: flat full-width top bar and a narrower dark sidebar.
+@forward "@core/scss/template/variables" with (
+  $vertical-nav-navbar-style: "elevated" !default,
+  $layout-vertical-nav-navbar-height: 52px !default,
+  $layout-vertical-nav-navbar-is-contained: false !default,
+  $layout-vertical-nav-width: 236px !default,
+  $vertical-nav-navbar-elevation: 0 !default
+);
