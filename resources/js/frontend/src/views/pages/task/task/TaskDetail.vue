@@ -30,6 +30,10 @@ const taskPermission = computed(() => permission.getPermission.task);
 
 const taskStore = useTaskStore();
 const task = computed(() => taskStore.task);
+
+// Breadcrumb: "… / {name}  CODE".
+const { setPageCrumb } = usePageCrumb();
+watch(task, (value) => setPageCrumb(value?.title, value?.code), { immediate: true });
 const activities = computed(() => taskStore.activities);
 const notFound = ref(false);
 const { smAndDown } = useDisplay();
@@ -387,7 +391,7 @@ watch(() => props.taskId, load);
       </VAlert>
 
       <VRow>
-        <VCol cols="12" md="8">
+        <VCol cols="12" md="7" xl="8">
           <TaskDetailsPanel v-if="smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
           <VCard class="mb-4">
             <VCardItem>
@@ -563,7 +567,7 @@ watch(() => props.taskId, load);
           </VCard>
         </VCol>
 
-        <VCol cols="12" md="4">
+        <VCol cols="12" md="5" xl="4">
           <TaskDetailsPanel v-if="!smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
 
           <TaskDependenciesCard :task="task" :editable="!!canEditDependencies" class="mb-4" />

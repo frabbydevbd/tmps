@@ -57,10 +57,11 @@ watch(
 
 <template>
   <div>
+    <PageHeader title="Branches" subtitle="Offices and sites of each company.">
+      <VBtn v-if="branchPermission?.create" density="compact" prepend-icon="tabler-plus" @click="dialog(true)">New branch</VBtn>
+    </PageHeader>
     <v-card>
-      <VCardText class="d-flex flex-wrap py-4 gap-4">
-        <v-card-title class="pl-0">Branch List</v-card-title>
-        <VSpacer />
+      <VCardText class="filter-bar d-flex flex-wrap gap-2">
         <div class="app-user-search-filter d-flex align-center flex-wrap gap-2">
           <div style="inline-size: 17.5rem">
             <AppTextField
@@ -100,9 +101,6 @@ watch(
             ]"
             style="inline-size: 6.25rem"
           />
-          <VBtn v-if="branchPermission?.create" @click="dialog(true)">
-            Create
-          </VBtn>
         </div>
       </VCardText>
       <div class="w-full text-center mb-2" v-if="branchStore.isLoading">

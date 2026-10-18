@@ -44,29 +44,12 @@ onMounted(() => taskStore.fetchSavedViews());
 <template>
   <VMenu v-model="isOpen" location="bottom start" :close-on-content-click="false">
     <template #activator="{ props: menuProps }">
-      <VBtn
-        v-if="props.compact && !taskStore.activeView"
-        v-bind="menuProps"
-        variant="outlined"
-        color="secondary"
-        icon
-        size="small"
-        aria-label="Saved views"
-      >
-        <VIcon icon="tabler-bookmarks" />
-        <VTooltip activator="parent">Saved views</VTooltip>
-      </VBtn>
-      <VBtn
-        v-else
-        v-bind="menuProps"
-        :variant="taskStore.activeView ? 'tonal' : 'outlined'"
-        color="secondary"
-        prepend-icon="tabler-bookmarks"
-        append-icon="tabler-chevron-down"
-        class="views-btn"
-      >
-        <span class="text-truncate">{{ taskStore.activeView?.name ?? "Views" }}</span>
-      </VBtn>
+      <button v-bind="menuProps" type="button" class="facet-btn views-btn" :class="{ 'is-active': taskStore.activeView }" aria-label="Saved views">
+        <VIcon icon="tabler-bookmarks" size="14" />
+        <span v-if="taskStore.activeView" class="facet-btn__value text-truncate">{{ taskStore.activeView.name }}</span>
+        <span v-else-if="!props.compact" class="facet-btn__value">Views</span>
+        <VIcon v-if="!props.compact || taskStore.activeView" icon="tabler-chevron-down" size="14" class="text-disabled" />
+      </button>
     </template>
 
     <VCard width="300">

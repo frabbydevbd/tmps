@@ -28,6 +28,14 @@ const children = computed(() => taskStore.children[props.task.id] ?? []);
 const due = computed(() => dueHint(props.task));
 const progress = computed(() => (props.task.progress?.total ? props.task.progress : null));
 const selected = computed(() => taskStore.selectedIds.includes(props.task.id));
+const hasMeta = computed(() =>
+  (!props.tree && props.task.parent) || (props.tree && props.task.subtasks_count) || props.task.recurrence_id || isArchived.value,
+);
+const shortDue = computed(() =>
+  props.task.due_date
+    ? new Date(`${props.task.due_date}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" })
+    : null,
+);
 
 const assigneeMenu = ref(false);
 const dueMenu = ref(false);
@@ -71,6 +79,10 @@ const setDue = async (date) => {
       </div>
     </td>
 
+    <td class="key-cell">
+      <span class="code-key">{{ props.task.code }}</span>
+    </td>
+
     <td class="py-2 task-title-cell">
       <div class="d-flex align-center gap-1" :style="{ paddingInlineStart: `${props.level * 20}px` }">
         <VIcon v-if="props.level" icon="tabler-corner-down-right" size="16" class="text-medium-emphasis flex-shrink-0" />
@@ -85,8 +97,7 @@ const setDue = async (date) => {
               {{ props.task.title }}
             </a>
           </RouterLink>
-          <div class="d-flex align-center gap-1 text-body-2 text-medium-emphasis">
-            <span>{{ props.task.code }}</span>
+          <div v-if="hasMeta" class="d-flex align-center gap-1 text-caption text-medium-emphasis">
             <template v-if="!props.tree && props.task.parent">
               <VIcon icon="tabler-corner-down-right" size="14" />
               <RouterLink :to="{ name: 'task-task-id', params: { id: props.task.parent.id } }" class="text-medium-emphasis">
@@ -94,7 +105,7 @@ const setDue = async (date) => {
               </RouterLink>
             </template>
             <span v-if="props.tree && props.task.subtasks_count" class="d-flex align-center">
-              · <VIcon icon="tabler-subtask" size="14" class="mx-1" />{{ props.task.subtasks_count }}
+              <VIcon icon="tabler-subtask" size="14" class="me-1" />{{ props.task.subtasks_count }} subtask{{ props.task.subtasks_count === 1 ? "" : "s" }}
             </span>
             <VIcon v-if="props.task.recurrence_id" icon="tabler-repeat" size="14" color="primary">
               <VTooltip activator="parent">Part of a repeating series</VTooltip>
@@ -158,8 +169,8 @@ const setDue = async (date) => {
         <template #activator="{ props: menuProps }">
           <div v-bind="menuProps" class="d-flex align-center gap-2" :class="{ 'editable-cell': canManage }">
             <template v-if="props.task.assignee">
-              <VAvatar :color="avatarColor(props.task.assignee.id)" variant="tonal" size="30">
-                <span class="text-sm font-weight-medium">{{ initials(props.task.assignee.name) }}</span>
+              <VAvatar :color="avatarColor(props.task.assignee.id)" variant="tonal" size="24">
+                <span class="avatar-initials">{{ initials(props.task.assignee.name) }}</span>
               </VAvatar>
               <span class="assignee-name text-truncate" :title="props.task.assignee.name">{{ props.task.assignee.name }}</span>
             </template>
@@ -186,8 +197,11 @@ const setDue = async (date) => {
       <VMenu v-model="dueMenu" :disabled="!canManage" :close-on-content-click="false">
         <template #activator="{ props: menuProps }">
           <div v-bind="menuProps" :class="{ 'editable-cell': canManage }">
-            <div>{{ formatDate(props.task.due_date) }}</div>
-            <div v-if="due" class="text-caption" :class="`text-${due.color}`">{{ due.text }}</div>
+            <span v-if="shortDue" class="due-pill" :class="due ? `due-pill--${due.color}` : null">{{ shortDue }}</span>
+            <span v-else class="text-disabled">—</span>
+            <VTooltip v-if="props.task.due_date" activator="parent" location="top">
+              {{ formatDate(props.task.due_date) }}<template v-if="due"> · {{ due.text }}</template>
+            </VTooltip>
           </div>
         </template>
         <VCard class="pa-3" min-width="280">
@@ -213,19 +227,23 @@ const setDue = async (date) => {
       <span v-else class="text-disabled">—</span>
     </td>
 
-    <td class="text-end">
-      <IconBtn :to="{ name: 'task-task-id', params: { id: props.task.id } }">
-        <VIcon icon="tabler-eye" />
-        <VTooltip activator="parent">Open</VTooltip>
-      </IconBtn>
-      <IconBtn v-if="taskPermission?.delete && props.task.abilities?.manage && !isArchived" color="error" @click="taskStore.archive(props.task)">
-        <VIcon icon="tabler-archive" />
-        <VTooltip activator="parent">Archive</VTooltip>
-      </IconBtn>
-      <IconBtn v-if="taskPermission?.delete && props.task.abilities?.manage && isArchived" color="success" @click="taskStore.restore(props.task)">
-        <VIcon icon="tabler-restore" />
-        <VTooltip activator="parent">Restore</VTooltip>
-      </IconBtn>
+    <td class="text-end pe-2">
+      <VMenu location="bottom end">
+        <template #activator="{ props: menuProps }">
+          <IconBtn v-bind="menuProps" size="small" :aria-label="`Actions for ${props.task.code}`">
+            <VIcon icon="tabler-dots" size="18" />
+          </IconBtn>
+        </template>
+        <VList density="compact" min-width="180">
+          <VListItem prepend-icon="tabler-layout-sidebar-right" title="Quick view" @click="taskStore.openDrawer(props.task.id)" />
+          <VListItem prepend-icon="tabler-arrows-maximize" title="Open full page" :to="{ name: 'task-task-id', params: { id: props.task.id } }" />
+          <template v-if="taskPermission?.delete && props.task.abilities?.manage">
+            <VDivider class="my-1" />
+            <VListItem v-if="!isArchived" prepend-icon="tabler-archive" title="Archive" base-color="error" @click="taskStore.archive(props.task)" />
+            <VListItem v-else prepend-icon="tabler-restore" title="Restore" base-color="success" @click="taskStore.restore(props.task)" />
+          </template>
+        </VList>
+      </VMenu>
     </td>
   </tr>
 
@@ -239,7 +257,7 @@ const setDue = async (date) => {
       tree
     />
     <tr v-if="!taskStore.children[props.task.id]">
-      <td :colspan="8" class="text-caption text-disabled" :style="{ paddingInlineStart: `${(props.level + 1) * 20 + 80}px` }">
+      <td :colspan="9" class="text-caption text-disabled" :style="{ paddingInlineStart: `${(props.level + 1) * 20 + 80}px` }">
         Loading subtasks…
       </td>
     </tr>
@@ -253,14 +271,51 @@ const setDue = async (date) => {
   white-space: nowrap;
 }
 
+.key-cell {
+  inline-size: 1%;
+  white-space: nowrap;
+}
+
 .task-title-cell {
   inline-size: 100%;
+}
+
+.avatar-initials {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.due-pill {
+  display: inline-block;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  color: rgba(var(--v-theme-on-surface), 0.75);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding-block: 2px;
+  padding-inline: 8px;
+}
+
+.due-pill--error {
+  background: rgba(var(--v-theme-error), 0.1);
+  color: rgb(var(--v-theme-error));
+}
+
+.due-pill--warning {
+  background: rgba(var(--v-theme-warning), 0.12);
+  color: rgb(var(--v-theme-warning-darken-1));
+}
+
+.due-pill--info {
+  background: rgba(var(--v-theme-info), 0.08);
+  color: rgb(var(--v-theme-info));
 }
 
 /* Long titles are cut with an ellipsis so the row stays two lines and the
    table never pushes the action column off screen. */
 .title-block {
-  max-inline-size: clamp(11rem, 18vw, 22rem);
+  max-inline-size: clamp(14rem, 26vw, 34rem);
 }
 
 .assignee-name {

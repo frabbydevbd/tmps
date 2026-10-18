@@ -24,6 +24,10 @@ const projectPermission = computed(() => permission.getPermission.project);
 
 const projectStore = useProjectStore();
 const project = computed(() => projectStore.project);
+
+// Breadcrumb: "… / {name}  CODE".
+const { setPageCrumb } = usePageCrumb();
+watch(project, (value) => setPageCrumb(value?.name, value?.code), { immediate: true });
 const activities = computed(() => projectStore.activities);
 const notFound = ref(false);
 

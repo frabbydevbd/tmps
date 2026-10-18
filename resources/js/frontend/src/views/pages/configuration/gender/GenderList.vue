@@ -33,12 +33,12 @@ onMounted(() => getGenders());
 </script>
 
 <template>
+  <div>
+  <PageHeader title="Genders" subtitle="Gender options used on employee records. Drag to reorder.">
+    <GenderForm v-if="genderPermission?.create || genderPermission?.edit" />
+  </PageHeader>
   <v-card class="pb-4">
-    <VCardText class="d-flex flex-wrap py-4 gap-4">
-      <v-card-title class="pl-0">Gender List</v-card-title>
-      <VSpacer />
-      <GenderForm v-if="genderPermission?.create || genderPermission?.edit" />
-    </VCardText>
+    <div class="pt-5" />
 
     <div class="w-full text-center mb-2" v-if="genderStore.isLoading">
       <VProgressCircular :size="40" color="primary" indeterminate />
@@ -104,6 +104,7 @@ onMounted(() => getGenders());
       </template>
     </draggable>
   </v-card>
+  </div>
 </template>
 
 <style scoped>

@@ -68,8 +68,8 @@ const moreFilterCount = computed(() =>
   [
     search.company_id, search.branch_id, search.department_id, search.team_id, search.unassigned, search.blocked, search.archived,
     props.projectId ? null : search.project_id,
-    ...(smAndDown.value ? [search.task_status_id, search.priority] : []),
-    ...(isNarrow.value ? [search.tag] : []),
+    search.tag,
+    ...(smAndDown.value ? [search.involvement, search.task_status_id, search.priority] : []),
   ].filter((value) => value !== null && value !== undefined && value !== "").length,
 );
 
@@ -105,7 +105,29 @@ const nullableModel = (field, emptyKey) =>
       search[field] = value === emptyKey || value == null ? null : value;
     },
   });
-const involvementTab = nullableModel("involvement", "all");
+const involvementFilter = computed({
+  get: () => search.involvement ?? null,
+  set: (value) => {
+    search.involvement = value || null;
+  },
+});
+const involvementItems = involvementTabs.filter((tab) => tab.value !== "all");
+const statusFacetItems = computed(() => statuses.value.map((status) => ({ value: status.id, title: status.name, color: status.color })));
+
+// "24 tasks · grouped by status" under the page title.
+const headerSummary = computed(() => {
+  let count = null;
+  if (taskStore.layout === "list") count = tasks.value?.meta?.total;
+  else if (taskStore.layout === "board") count = (taskStore.board.columns ?? []).reduce((sum, column) => sum + column.total, 0);
+  else count = taskStore.timeline.tasks?.length;
+  const parts = [];
+  if (count !== null && count !== undefined) parts.push(`${count} task${count === 1 ? "" : "s"}${taskStore.layout === "timeline" ? " scheduled in this period" : ""}`);
+  if (search.involvement) parts.push(involvementItems.find((tab) => tab.value === search.involvement)?.title.toLowerCase());
+  if (taskStore.layout === "list" && search.group_by) parts.push(`grouped by ${groupingTitle.value.toLowerCase()}`);
+  if (taskStore.activeView) parts.push(`view “${taskStore.activeView.name}”`);
+
+  return parts.join(" · ") || "Plan, assign and track work across your teams.";
+});
 const archivedFilter = nullableModel("archived", "active");
 
 const sortOptions = [
@@ -302,6 +324,11 @@ onMounted(() => {
   if (TASK_LAYOUTS.some((item) => item.value === route.query.view)) {
     taskStore.setLayout(route.query.view);
   }
+  // "New → Task" in the top bar lands here with ?new=1.
+  if (route.query.new && taskPermission.value?.create) {
+    taskStore.openQuickCreate();
+    router.replace({ query: { ...route.query, new: undefined } });
+  }
   taskStore.fetchTagOptions(search.company_id);
   commonStore.fetchActiveBranches();
   commonStore.fetchActiveDepartments();
@@ -321,63 +348,55 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <VCard>
-      <VCardText class="d-flex flex-wrap align-center gap-4">
-        <div>
-          <h5 class="text-h5">Tasks</h5>
-          <div class="text-body-2 text-medium-emphasis">
-            {{ props.projectId ? "Work in this project that you can see." : "Plan, assign and track work across your teams." }}
-          </div>
-        </div>
-        <VSpacer />
-        <VBtnGroup density="comfortable" variant="outlined" color="secondary" divided>
-          <VBtn
-            v-for="item in TASK_LAYOUTS"
-            :key="item.value"
-            :aria-label="item.title"
-            :aria-pressed="layout === item.value"
-            :color="layout === item.value ? 'primary' : 'secondary'"
-            :variant="layout === item.value ? 'tonal' : 'outlined'"
-            @click="layout = item.value"
-          >
-            <VIcon v-if="smAndDown" :icon="item.icon" />
-            <template v-else>{{ item.title }}</template>
-          </VBtn>
-        </VBtnGroup>
-        <VBtnGroup v-if="taskPermission?.create" color="primary" variant="elevated" density="comfortable" divided>
-          <VBtn prepend-icon="tabler-plus" @click="taskStore.openQuickCreate()">
-            New task
-          </VBtn>
-          <VMenu location="bottom end">
-            <template #activator="{ props: menuProps }">
-              <VBtn v-bind="menuProps" icon="tabler-chevron-down" aria-label="More ways to create" />
-            </template>
-            <VList density="compact">
-              <VListItem
-                prepend-icon="tabler-bolt"
-                title="Quick create"
-                subtitle="Title, assignee, priority, due date"
-                @click="taskStore.openQuickCreate()"
-              />
-              <VListItem
-                prepend-icon="tabler-template"
-                title="From template…"
-                @click="isTemplatePickerOpen = true"
-              />
-            </VList>
-          </VMenu>
-        </VBtnGroup>
-      </VCardText>
-      <VDivider />
+    <PageHeader v-if="!props.projectId" title="Tasks" :subtitle="headerSummary">
+      <div class="segmented" role="group" aria-label="Layout">
+        <button
+          v-for="item in TASK_LAYOUTS"
+          :key="item.value"
+          type="button"
+          :class="{ 'is-active': layout === item.value }"
+          :aria-pressed="layout === item.value"
+          :aria-label="item.title"
+          @click="layout = item.value"
+        >
+          <VIcon v-if="smAndDown" :icon="item.icon" size="18" />
+          <template v-else>{{ item.title }}</template>
+        </button>
+      </div>
+      <VBtnGroup v-if="taskPermission?.create" color="primary" variant="elevated" density="compact" divided class="new-task-btn">
+        <VBtn prepend-icon="tabler-plus" @click="taskStore.openQuickCreate()">New task</VBtn>
+        <VMenu location="bottom end">
+          <template #activator="{ props: menuProps }">
+            <VBtn v-bind="menuProps" icon="tabler-chevron-down" aria-label="More ways to create" />
+          </template>
+          <VList density="compact">
+            <VListItem prepend-icon="tabler-bolt" title="Quick create" subtitle="Title, assignee, priority, due date" @click="taskStore.openQuickCreate()" />
+            <VListItem prepend-icon="tabler-template" title="From template…" @click="isTemplatePickerOpen = true" />
+          </VList>
+        </VMenu>
+      </VBtnGroup>
+    </PageHeader>
 
-      <VTabs v-model="involvementTab" class="px-4">
-        <VTab v-for="tab in involvementTabs" :key="tab.title" :value="tab.value">
-          <VIcon :icon="tab.icon" size="18" start />
-          {{ tab.title }}
-        </VTab>
-      </VTabs>
-      <VDivider />
+    <div v-else class="d-flex flex-wrap align-center gap-2 mb-3">
+      <h3 class="section-title">Tasks</h3>
+      <span class="text-body-2 text-medium-emphasis">{{ headerSummary }}</span>
+      <VSpacer />
+      <div class="segmented" role="group" aria-label="Layout">
+        <button
+          v-for="item in TASK_LAYOUTS"
+          :key="item.value"
+          type="button"
+          :class="{ 'is-active': layout === item.value }"
+          :aria-pressed="layout === item.value"
+          @click="layout = item.value"
+        >
+          {{ item.title }}
+        </button>
+      </div>
+      <VBtn v-if="taskPermission?.create" density="compact" prepend-icon="tabler-plus" @click="taskStore.openQuickCreate()">New task</VBtn>
+    </div>
 
+    <VCard class="mb-3">
       <VCardText class="filter-bar">
         <div class="d-flex align-center gap-2" :class="smAndDown ? 'flex-nowrap' : 'flex-wrap'">
           <TaskSavedViewsMenu v-if="!smAndDown" :compact="isNarrow" />
@@ -390,60 +409,23 @@ onBeforeUnmount(() => {
             :placeholder="smAndDown ? 'Search' : 'Search tasks'"
           />
           <template v-if="!smAndDown">
-          <AppSelect
-            v-model="search.task_status_id"
-            class="filter-field"
-            density="compact"
-            placeholder="Status"
-            clearable
-            :items="statuses"
-            item-title="name"
-            item-value="id"
-          >
-            <template #item="{ props: itemProps, item }">
-              <VListItem v-bind="itemProps">
-                <template #prepend>
-                  <VAvatar :color="item.raw.color" size="10" class="me-2" />
-                </template>
-              </VListItem>
-            </template>
-          </AppSelect>
-          <AppSelect
-            v-model="search.priority"
-            class="filter-field"
-            density="compact"
-            placeholder="Priority"
-            clearable
-            :items="TASK_PRIORITIES"
-          />
-          <AppAutocomplete
-            v-if="!isNarrow"
-            v-model="search.tag"
-            class="filter-field"
-            density="compact"
-            placeholder="Tag"
-            clearable
-            :items="taskStore.tagOptions"
-            item-title="name"
-            item-value="name"
-          />
+          <FacetMenu v-model="involvementFilter" label="Show" all-label="All tasks" :items="involvementItems" />
+          <FacetMenu v-model="search.task_status_id" label="Status" all-label="Any" :items="statusFacetItems" />
+          <FacetMenu v-model="search.priority" label="Priority" all-label="Any" :items="TASK_PRIORITIES" />
           </template>
 
           <VMenu v-model="isFilterMenuOpen" :close-on-content-click="false" location="bottom end">
             <template #activator="{ props: menuProps }">
-              <VBtn
-                v-bind="menuProps"
-                :variant="moreFilterCount ? 'tonal' : 'outlined'"
-                color="primary"
-                prepend-icon="tabler-adjustments-horizontal"
-              >
-                Filters
-                <VBadge v-if="moreFilterCount" :content="moreFilterCount" color="primary" inline class="ms-1" />
-              </VBtn>
+              <button v-bind="menuProps" type="button" class="facet-btn" :class="{ 'is-active': moreFilterCount }" aria-label="More filters">
+                <VIcon icon="tabler-adjustments-horizontal" size="14" />
+                <span v-if="!smAndDown" class="facet-btn__value">More</span>
+                <span v-if="moreFilterCount" class="facet-count">{{ moreFilterCount }}</span>
+              </button>
             </template>
             <VCard width="340" class="pa-4">
-              <div v-if="isNarrow" class="d-flex flex-column gap-2 mb-4">
+              <div class="d-flex flex-column gap-2 mb-4">
                 <template v-if="smAndDown">
+                  <AppSelect v-model="involvementFilter" density="compact" placeholder="All tasks" clearable :items="involvementItems" item-title="title" item-value="value" />
                   <AppSelect v-model="search.task_status_id" density="compact" placeholder="Any status" clearable :items="statuses" item-title="name" item-value="id" />
                   <AppSelect v-model="search.priority" density="compact" placeholder="Any priority" clearable :items="TASK_PRIORITIES" />
                 </template>
@@ -496,10 +478,13 @@ onBeforeUnmount(() => {
 
           <VMenu v-if="isList" location="bottom end">
             <template #activator="{ props: menuProps }">
-              <VBtn v-bind="menuProps" :variant="search.group_by ? 'tonal' : 'outlined'" color="secondary" icon size="small" aria-label="Group by">
-                <VIcon icon="tabler-layout-rows" />
-                <VTooltip activator="parent">{{ search.group_by ? `Grouped by ${groupingTitle.toLowerCase()}` : "Group rows" }}</VTooltip>
-              </VBtn>
+              <button v-bind="menuProps" type="button" class="facet-btn" :class="{ 'is-active': search.group_by }" aria-label="Group by">
+                <VIcon icon="tabler-layout-rows" size="14" />
+                <template v-if="!smAndDown">
+                  <span class="facet-btn__label">Group</span>
+                  <span class="facet-btn__value">{{ search.group_by ? groupingTitle : "None" }}</span>
+                </template>
+              </button>
             </template>
             <VList density="compact" min-width="200">
               <VListSubheader>Group by</VListSubheader>
@@ -517,10 +502,10 @@ onBeforeUnmount(() => {
 
           <VMenu v-if="isList" location="bottom end">
             <template #activator="{ props: menuProps }">
-              <VBtn v-bind="menuProps" variant="outlined" color="secondary" icon size="small" aria-label="Sort and page size">
-                <VIcon icon="tabler-arrows-sort" />
+              <button v-bind="menuProps" type="button" class="facet-btn" aria-label="Sort and page size">
+                <VIcon icon="tabler-arrows-sort" size="14" />
                 <VTooltip activator="parent">{{ sortOptions.find((option) => option.value === sort)?.title }} · {{ search.paginate }} per page</VTooltip>
-              </VBtn>
+              </button>
             </template>
             <VList density="compact" min-width="220">
               <VListSubheader>Sort by</VListSubheader>
@@ -549,10 +534,12 @@ onBeforeUnmount(() => {
             </VList>
           </VMenu>
 
-          <VBtn v-if="hasFilters" variant="text" size="small" @click="clearFilters">Clear</VBtn>
+          <VBtn v-if="hasFilters" variant="text" size="small" color="error" @click="clearFilters">Reset</VBtn>
         </div>
       </VCardText>
-      <VDivider />
+    </VCard>
+
+    <VCard>
 
       <div v-if="taskPermission?.create && isList" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
         <VIcon icon="tabler-plus" class="text-medium-emphasis" />
@@ -661,19 +648,20 @@ onBeforeUnmount(() => {
                   @update:model-value="toggleAllOnPage"
                 />
               </th>
-              <th>Task</th>
+              <th>Key</th>
+              <th>Summary</th>
               <th>Status</th>
               <th>Priority</th>
               <th>Assignee</th>
               <th>Due</th>
               <th class="col-progress">Progress</th>
-              <th class="text-end">Actions</th>
+              <th class="text-end" aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
             <template v-for="(task, index) in tasks.data" :key="task.id">
               <tr v-if="startsGroup(index)" class="group-row" @click="toggleGroup(groupKeyOf(task))">
-                <td colspan="8">
+                <td colspan="9">
                   <div class="d-flex align-center gap-2">
                     <VIcon :icon="collapsedGroups.includes(groupKeyOf(task)) ? 'tabler-chevron-right' : 'tabler-chevron-down'" size="16" class="text-medium-emphasis" />
                     <VIcon :icon="groupHeaderOf(task).icon" :color="groupHeaderOf(task).color" :size="groupHeaderOf(task).size" />
@@ -751,6 +739,12 @@ onBeforeUnmount(() => {
 
 .quick-add:focus-within {
   background: rgba(var(--v-theme-primary), 0.04);
+}
+
+.section-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin-inline-end: 4px;
 }
 
 .group-row {
