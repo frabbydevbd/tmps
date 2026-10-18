@@ -2,16 +2,22 @@
 import { useCommonStore } from "@/store/Common.js";
 import { usePermissionStore } from "@/store/Permission.js";
 import {
+  TASK_GROUPINGS,
+  TASK_LAYOUTS,
   TASK_PRIORITIES,
   priorityColor,
   useTaskStore,
 } from "@/store/features/task/Task.js";
 import { useTaskStatusStore } from "@/store/features/task/TaskStatus.js";
+import TaskBoard from "@/views/pages/task/task/TaskBoard.vue";
 import TaskBulkBar from "@/views/pages/task/task/TaskBulkBar.vue";
+import TaskDrawer from "@/views/pages/task/task/TaskDrawer.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
 import TaskRow from "@/views/pages/task/task/TaskRow.vue";
+import TaskSavedViewsMenu from "@/views/pages/task/task/TaskSavedViewsMenu.vue";
+import TaskTimeline from "@/views/pages/task/task/TaskTimeline.vue";
 import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
 import {
   avatarColor,
@@ -27,8 +33,11 @@ const props = defineProps({
   projectId: { type: Number, default: null },
 });
 
-const { smAndDown } = useDisplay();
+const { smAndDown, width: viewportWidth } = useDisplay();
+// Laptop widths: icon-only buttons keep the filters on one line.
+const isNarrow = computed(() => viewportWidth.value < 1400);
 const route = useRoute();
+const router = useRouter();
 
 const permission = usePermissionStore();
 const taskPermission = computed(() => permission.getPermission.task);
@@ -59,7 +68,8 @@ const moreFilterCount = computed(() =>
   [
     search.company_id, search.branch_id, search.department_id, search.team_id, search.unassigned, search.blocked, search.archived,
     props.projectId ? null : search.project_id,
-    ...(smAndDown.value ? [search.task_status_id, search.priority, search.tag] : []),
+    ...(smAndDown.value ? [search.task_status_id, search.priority] : []),
+    ...(isNarrow.value ? [search.tag] : []),
   ].filter((value) => value !== null && value !== undefined && value !== "").length,
 );
 
@@ -167,8 +177,62 @@ const getTasks = (page) => {
 
 const searchData = debounce(() => {
   search.page = 1;
-  getTasks();
+  taskStore.load();
 }, 500);
+
+const layout = computed({
+  get: () => taskStore.layout,
+  set: (value) => taskStore.setLayout(value),
+});
+const isList = computed(() => taskStore.layout === "list");
+
+watch(
+  () => taskStore.layout,
+  (value) => {
+    taskStore.load();
+    if (route.query.view !== value) router.replace({ query: { ...route.query, view: value === "list" ? undefined : value } });
+  },
+);
+
+// Grouped list: a header row starts each group; counts cover every page.
+const groupingTitle = computed(() => TASK_GROUPINGS.find((grouping) => grouping.value === search.group_by)?.title);
+const groupKeyOf = (task) => {
+  const value = {
+    status: task.task_status_id,
+    priority: task.priority?.value,
+    assignee: task.assignee_id,
+    project: task.project_id,
+  }[search.group_by];
+
+  return value === null || value === undefined ? "none" : String(value);
+};
+const groupHeaderOf = (task) => {
+  switch (search.group_by) {
+    case "status":
+      return { label: task.status?.name, icon: "tabler-circle-filled", color: task.status?.color, size: 10 };
+    case "priority":
+      return { label: `${task.priority?.label} priority`, icon: task.priority?.value >= 4 ? "tabler-flag-filled" : "tabler-flag", color: priorityColor(task.priority?.value), size: 16 };
+    case "assignee":
+      return { label: task.assignee?.name ?? "Unassigned", icon: task.assignee ? "tabler-user" : "tabler-user-off", size: 16 };
+    case "project":
+      return { label: task.project ? `${task.project.code} · ${task.project.name}` : "No project", icon: task.project ? "tabler-briefcase" : "tabler-inbox", size: 16 };
+    default:
+      return null;
+  }
+};
+const startsGroup = (index) => {
+  if (!search.group_by) return false;
+  const rows = tasks.value?.data ?? [];
+
+  return index === 0 || groupKeyOf(rows[index]) !== groupKeyOf(rows[index - 1]);
+};
+const collapsedGroups = ref([]);
+const toggleGroup = (key) => {
+  collapsedGroups.value = collapsedGroups.value.includes(key)
+    ? collapsedGroups.value.filter((item) => item !== key)
+    : [...collapsedGroups.value, key];
+};
+watch(() => search.group_by, () => (collapsedGroups.value = []));
 
 watch(sort, (value) => {
   const [sortBy, direction] = value ? value.split(":") : [null, null];
@@ -199,6 +263,7 @@ watch(
     search.sort_by,
     search.sort_direction,
     search.paginate,
+    search.group_by,
   ],
   () => searchData(),
 );
@@ -234,11 +299,14 @@ onMounted(() => {
   if (route.query.tag) {
     search.tag = String(route.query.tag);
   }
+  if (TASK_LAYOUTS.some((item) => item.value === route.query.view)) {
+    taskStore.setLayout(route.query.view);
+  }
   taskStore.fetchTagOptions(search.company_id);
   commonStore.fetchActiveBranches();
   commonStore.fetchActiveDepartments();
   commonStore.fetchActiveTeams();
-  getTasks();
+  taskStore.load();
   taskStatusStore.fetchActive();
   commonStore.fetchActiveCompanies();
   if (!props.projectId) taskStore.fetchProjectOptions();
@@ -262,6 +330,20 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <VSpacer />
+        <VBtnGroup density="comfortable" variant="outlined" color="secondary" divided>
+          <VBtn
+            v-for="item in TASK_LAYOUTS"
+            :key="item.value"
+            :aria-label="item.title"
+            :aria-pressed="layout === item.value"
+            :color="layout === item.value ? 'primary' : 'secondary'"
+            :variant="layout === item.value ? 'tonal' : 'outlined'"
+            @click="layout = item.value"
+          >
+            <VIcon v-if="smAndDown" :icon="item.icon" />
+            <template v-else>{{ item.title }}</template>
+          </VBtn>
+        </VBtnGroup>
         <VBtnGroup v-if="taskPermission?.create" color="primary" variant="elevated" density="comfortable" divided>
           <VBtn prepend-icon="tabler-plus" @click="taskStore.openQuickCreate()">
             New task
@@ -298,6 +380,7 @@ onBeforeUnmount(() => {
 
       <VCardText class="filter-bar">
         <div class="d-flex align-center gap-2" :class="smAndDown ? 'flex-nowrap' : 'flex-wrap'">
+          <TaskSavedViewsMenu v-if="!smAndDown" :compact="isNarrow" />
           <AppTextField
             v-model="search.search_data"
             class="filter-search"
@@ -334,6 +417,7 @@ onBeforeUnmount(() => {
             :items="TASK_PRIORITIES"
           />
           <AppAutocomplete
+            v-if="!isNarrow"
             v-model="search.tag"
             class="filter-field"
             density="compact"
@@ -358,9 +442,11 @@ onBeforeUnmount(() => {
               </VBtn>
             </template>
             <VCard width="340" class="pa-4">
-              <div v-if="smAndDown" class="d-flex flex-column gap-2 mb-4">
-                <AppSelect v-model="search.task_status_id" density="compact" placeholder="Any status" clearable :items="statuses" item-title="name" item-value="id" />
-                <AppSelect v-model="search.priority" density="compact" placeholder="Any priority" clearable :items="TASK_PRIORITIES" />
+              <div v-if="isNarrow" class="d-flex flex-column gap-2 mb-4">
+                <template v-if="smAndDown">
+                  <AppSelect v-model="search.task_status_id" density="compact" placeholder="Any status" clearable :items="statuses" item-title="name" item-value="id" />
+                  <AppSelect v-model="search.priority" density="compact" placeholder="Any priority" clearable :items="TASK_PRIORITIES" />
+                </template>
                 <AppAutocomplete v-model="search.tag" density="compact" placeholder="Any tag" clearable :items="taskStore.tagOptions" item-title="name" item-value="name" />
               </div>
               <div class="text-caption text-medium-emphasis mb-1">SHOW</div>
@@ -408,7 +494,28 @@ onBeforeUnmount(() => {
             </VCard>
           </VMenu>
 
-          <VMenu location="bottom end">
+          <VMenu v-if="isList" location="bottom end">
+            <template #activator="{ props: menuProps }">
+              <VBtn v-bind="menuProps" :variant="search.group_by ? 'tonal' : 'outlined'" color="secondary" icon size="small" aria-label="Group by">
+                <VIcon icon="tabler-layout-rows" />
+                <VTooltip activator="parent">{{ search.group_by ? `Grouped by ${groupingTitle.toLowerCase()}` : "Group rows" }}</VTooltip>
+              </VBtn>
+            </template>
+            <VList density="compact" min-width="200">
+              <VListSubheader>Group by</VListSubheader>
+              <VListItem
+                v-for="grouping in TASK_GROUPINGS"
+                :key="grouping.title"
+                :active="search.group_by === grouping.value"
+                color="primary"
+                @click="search.group_by = grouping.value"
+              >
+                <VListItemTitle>{{ grouping.title }}</VListItemTitle>
+              </VListItem>
+            </VList>
+          </VMenu>
+
+          <VMenu v-if="isList" location="bottom end">
             <template #activator="{ props: menuProps }">
               <VBtn v-bind="menuProps" variant="outlined" color="secondary" icon size="small" aria-label="Sort and page size">
                 <VIcon icon="tabler-arrows-sort" />
@@ -447,7 +554,7 @@ onBeforeUnmount(() => {
       </VCardText>
       <VDivider />
 
-      <div v-if="taskPermission?.create" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
+      <div v-if="taskPermission?.create && isList" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
         <VIcon icon="tabler-plus" class="text-medium-emphasis" />
         <input
           v-model="quickAdd.title"
@@ -461,10 +568,14 @@ onBeforeUnmount(() => {
         </div>
         <VBtn size="small" :loading="quickAdd.busy" :disabled="!quickAdd.title.trim()" @click="submitQuickAdd">Add</VBtn>
       </div>
-      <VDivider v-if="taskPermission?.create" />
+      <VDivider v-if="taskPermission?.create && isList" />
+
+      <TaskBoard v-if="taskStore.layout === 'board'" />
+
+      <TaskTimeline v-else-if="taskStore.layout === 'timeline'" />
 
       <VSkeletonLoader
-        v-if="taskStore.isLoading && !tasks?.data"
+        v-else-if="taskStore.isLoading && !tasks?.data"
         type="table-row@6"
       />
 
@@ -490,7 +601,10 @@ onBeforeUnmount(() => {
         <!-- Mobile: stacked cards -->
         <VList v-if="smAndDown" lines="three" class="py-0">
           <template v-for="(task, index) in tasks.data" :key="task.id">
-            <VDivider v-if="index" />
+            <VListSubheader v-if="startsGroup(index)" class="group-subheader">
+              {{ groupHeaderOf(task)?.label }} · {{ tasks.groups?.[groupKeyOf(task)] ?? "" }}
+            </VListSubheader>
+            <VDivider v-else-if="index" />
             <VListItem :to="{ name: 'task-task-id', params: { id: task.id } }" class="py-3">
               <div class="d-flex align-center gap-2 mb-1">
                 <span class="text-caption text-medium-emphasis">{{ task.code }}</span>
@@ -557,19 +671,30 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <TaskRow
-              v-for="task in tasks.data"
-              :key="task.id"
-              :task="task"
-              :selectable="!!taskPermission?.edit"
-              :tree="taskStore.isTreeView"
-            />
+            <template v-for="(task, index) in tasks.data" :key="task.id">
+              <tr v-if="startsGroup(index)" class="group-row" @click="toggleGroup(groupKeyOf(task))">
+                <td colspan="8">
+                  <div class="d-flex align-center gap-2">
+                    <VIcon :icon="collapsedGroups.includes(groupKeyOf(task)) ? 'tabler-chevron-right' : 'tabler-chevron-down'" size="16" class="text-medium-emphasis" />
+                    <VIcon :icon="groupHeaderOf(task).icon" :color="groupHeaderOf(task).color" :size="groupHeaderOf(task).size" />
+                    <span class="font-weight-medium text-high-emphasis">{{ groupHeaderOf(task).label }}</span>
+                    <VChip size="x-small" variant="tonal">{{ tasks.groups?.[groupKeyOf(task)] ?? "" }}</VChip>
+                  </div>
+                </td>
+              </tr>
+              <TaskRow
+                v-if="!collapsedGroups.includes(groupKeyOf(task))"
+                :task="task"
+                :selectable="!!taskPermission?.edit"
+                :tree="taskStore.isTreeView"
+              />
+            </template>
           </tbody>
         </VTable>
       </div>
 
       <table-pagination
-        v-if="tasks?.meta && tasks?.data?.length"
+        v-if="isList && tasks?.meta && tasks?.data?.length"
         :last-page="tasks.meta.last_page"
         :page="tasks.meta.current_page"
         :items-per-page="tasks.meta.per_page"
@@ -579,6 +704,7 @@ onBeforeUnmount(() => {
     </VCard>
     <TaskForm />
     <TaskQuickCreate />
+    <TaskDrawer />
     <TemplatePickerDialog v-model="isTemplatePickerOpen" />
   </div>
 </template>
@@ -625,6 +751,19 @@ onBeforeUnmount(() => {
 
 .quick-add:focus-within {
   background: rgba(var(--v-theme-primary), 0.04);
+}
+
+.group-row {
+  cursor: pointer;
+  background: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.group-row td {
+  block-size: 40px !important;
+}
+
+.group-subheader {
+  background: rgba(var(--v-theme-on-surface), 0.04);
 }
 
 .is-refreshing {

@@ -75,12 +75,15 @@ const setDue = async (date) => {
       <div class="d-flex align-center gap-1" :style="{ paddingInlineStart: `${props.level * 20}px` }">
         <VIcon v-if="props.level" icon="tabler-corner-down-right" size="16" class="text-medium-emphasis flex-shrink-0" />
         <div class="min-w-0 title-block">
-          <RouterLink
-            :to="{ name: 'task-task-id', params: { id: props.task.id } }"
-            class="text-body-1 font-weight-medium text-high-emphasis task-link d-block text-truncate"
-            :title="props.task.title"
-          >
-            {{ props.task.title }}
+          <RouterLink v-slot="{ href }" :to="{ name: 'task-task-id', params: { id: props.task.id } }" custom>
+            <a
+              :href="href"
+              class="text-body-1 font-weight-medium text-high-emphasis task-link d-block text-truncate"
+              :title="props.task.title"
+              @click.exact.prevent="taskStore.openDrawer(props.task.id)"
+            >
+              {{ props.task.title }}
+            </a>
           </RouterLink>
           <div class="d-flex align-center gap-1 text-body-2 text-medium-emphasis">
             <span>{{ props.task.code }}</span>

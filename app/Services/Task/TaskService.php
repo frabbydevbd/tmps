@@ -175,6 +175,7 @@ final class TaskService
 
         $truncated = $tasks->count() > $limit;
         $tasks = $tasks->take($limit)->values();
+        $this->addListAbilities($tasks);
         $ids = $tasks->pluck('id');
 
         $dependencies = DB::table('task_dependencies')

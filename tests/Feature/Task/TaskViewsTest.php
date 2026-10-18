@@ -114,7 +114,8 @@ test('timeline returns tasks whose dates overlap the window', function () {
     expect(collect($response->json('data.tasks'))->pluck('id')->sort()->values()->all())
         ->toBe(collect([$inside->id, $spanning->id, $dueOnly->id])->sort()->values()->all())
         ->and($response->json('data.undated_count'))->toBe(1)
-        ->and($response->json('data.truncated'))->toBeFalse();
+        ->and($response->json('data.truncated'))->toBeFalse()
+        ->and($response->json('data.tasks.0.abilities.manage'))->toBeTrue();
 });
 
 test('timeline only reports dependencies between visible tasks', function () {

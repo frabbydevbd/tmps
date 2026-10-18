@@ -8,6 +8,8 @@ import { avatarColor, dueHint, formatDate, formatEstimate, initials } from "@/vi
 const props = defineProps({
   task: { type: Object, required: true },
   editable: { type: Boolean, default: false },
+  // Drawer use: no card chrome and no organization breakdown.
+  compact: { type: Boolean, default: false },
 });
 
 const taskStore = useTaskStore();
@@ -44,11 +46,11 @@ watch(
 </script>
 
 <template>
-  <VCard>
-    <VCardItem>
+  <VCard :flat="props.compact" :variant="props.compact ? 'text' : undefined">
+    <VCardItem v-if="!props.compact">
       <VCardTitle>Details</VCardTitle>
     </VCardItem>
-    <VCardText class="details">
+    <VCardText class="details" :class="{ 'pa-0': props.compact }">
       <div class="details__label">Project</div>
       <div>
         <AppAutocomplete
@@ -234,6 +236,7 @@ watch(
         </VChip>
       </div>
 
+      <template v-if="!props.compact">
       <div class="details__label">Organization</div>
       <div>
         <div v-for="unit in props.task.org_units" :key="unit.id" class="mb-2">
@@ -249,8 +252,10 @@ watch(
         <div class="text-caption text-disabled">Set automatically from the people on this task.</div>
       </div>
 
+      </template>
+
       <div class="details__label">Reporter</div>
-      <div>{{ props.task.createdBy?.name ?? "System" }}</div>
+      <div :class="{ 'pt-2': props.compact }">{{ props.task.createdBy?.name ?? "System" }}</div>
     </VCardText>
   </VCard>
 </template>
