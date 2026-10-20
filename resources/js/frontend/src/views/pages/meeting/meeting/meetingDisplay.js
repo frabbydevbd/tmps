@@ -180,6 +180,49 @@ const EVENTS = {
   prep_item_done: { label: "finished a preparation step", icon: "tabler-checkbox", color: "success" },
   prep_item_reopened: { label: "reopened a preparation step", icon: "tabler-square", color: "warning" },
   prep_item_removed: { label: "removed a preparation step", icon: "tabler-list-details", color: "secondary" },
+  minutes_saved: { label: "saved the minutes", icon: "tabler-notes", color: "info" },
+  minutes_submitted: { label: "sent the minutes for approval", icon: "tabler-send", color: "warning" },
+  minutes_approved: { label: "approved the minutes", icon: "tabler-rosette-discount-check", color: "success" },
+  minutes_returned: { label: "sent the minutes back", icon: "tabler-arrow-back-up", color: "warning" },
+  minutes_revised: { label: "started a revision of the minutes", icon: "tabler-pencil", color: "info" },
+  decision_added: { label: "recorded a decision", icon: "tabler-gavel", color: "primary" },
+  decision_updated: { label: "changed a decision", icon: "tabler-gavel", color: "info" },
+  decision_status_changed: { label: "updated a decision's progress", icon: "tabler-progress-check", color: "success" },
+  decision_removed: { label: "removed a decision", icon: "tabler-gavel", color: "secondary" },
+  risk_added: { label: "raised a risk or issue", icon: "tabler-alert-triangle", color: "warning" },
+  risk_updated: { label: "changed a risk or issue", icon: "tabler-alert-triangle", color: "info" },
+  risk_status_changed: { label: "updated a risk or issue", icon: "tabler-shield-check", color: "success" },
+  risk_removed: { label: "removed a risk or issue", icon: "tabler-alert-triangle", color: "secondary" },
+};
+
+export const DECISION_STATUSES = [
+  { value: "agreed", title: "Agreed", color: "primary", icon: "tabler-gavel" },
+  { value: "in_progress", title: "Being carried out", color: "info", icon: "tabler-progress" },
+  { value: "implemented", title: "Implemented", color: "success", icon: "tabler-circle-check" },
+  { value: "reversed", title: "Reversed", color: "error", icon: "tabler-arrow-back-up" },
+];
+export const decisionStatus = (value) => DECISION_STATUSES.find((item) => item.value === value) ?? DECISION_STATUSES[0];
+
+export const RISK_KINDS = [
+  { value: "risk", title: "Risk", icon: "tabler-alert-triangle" },
+  { value: "issue", title: "Issue", icon: "tabler-bug" },
+  { value: "blocker", title: "Blocker", icon: "tabler-hand-stop" },
+  { value: "question", title: "Open question", icon: "tabler-help-circle" },
+];
+export const RISK_SEVERITIES = [
+  { value: "low", title: "Low", color: "secondary" },
+  { value: "medium", title: "Medium", color: "warning" },
+  { value: "high", title: "High", color: "error" },
+];
+export const RISK_STATUSES = [
+  { value: "open", title: "Open", color: "warning" },
+  { value: "mitigating", title: "Being handled", color: "info" },
+  { value: "resolved", title: "Resolved", color: "success" },
+];
+export const MINUTES_STATUSES = {
+  draft: { color: "secondary", icon: "tabler-pencil" },
+  in_review: { color: "warning", icon: "tabler-eye-check" },
+  approved: { color: "success", icon: "tabler-rosette-discount-check" },
 };
 export const eventOf = (activity) => EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
 
@@ -232,6 +275,10 @@ export const describeChanges = (activity) => {
   }
   if (changes.version?.to) lines.push(`Agenda version ${changes.version.to}`);
   if (changes.prep_item) lines.push(changes.prep_item.to ?? changes.prep_item.from);
+  if (changes.minutes) lines.push(changes.minutes.to ?? changes.minutes.from);
+  for (const key of ["decision", "risk"]) {
+    if (changes[key]) lines.push(changes[key].status ? `${changes[key].to}: ${changes[key].status.from} → ${changes[key].status.to}` : (changes[key].to ?? changes[key].from));
+  }
   if (changes.action_item) {
     const item = changes.action_item;
     lines.push(item.task ? `${item.to} → ${item.task.code}` : item.from_meeting ? `${item.to} (from ${item.from_meeting})` : (item.to ?? item.from));

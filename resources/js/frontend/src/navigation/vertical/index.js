@@ -42,6 +42,12 @@ export default [
     permission: "meeting",
   },
   {
+    title: "Decision Log",
+    icon: { icon: "tabler-gavel" },
+    to: { name: "meeting-decisions" },
+    permission: "meeting",
+  },
+  {
     title: "Team Workload",
     icon: { icon: "tabler-chart-bar" },
     to: { name: "workload-workload" },

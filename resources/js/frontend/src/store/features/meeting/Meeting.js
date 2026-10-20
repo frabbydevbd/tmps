@@ -280,6 +280,51 @@ export const useMeetingStore = defineStore("MeetingStore", {
       return response.data;
     },
 
+    async fetchMinutes(meeting) {
+      const response = await $api(`/meeting/meeting/${meeting.id}/minutes`);
+
+      return response.data;
+    },
+
+    /** Save the draft's summary and discussion; a stale lock_version reloads the meeting. */
+    async saveMinutes(meeting, body) {
+      try {
+        const response = await request(`/meeting/meeting/${meeting.id}/minutes`, { method: "PUT", body });
+        await this.fetchMeeting(meeting.id);
+        this.fetchActivities(meeting.id).catch(() => {});
+
+        return response.data;
+      } catch (error) {
+        if (error.status === 409) await this.fetchMeeting(meeting.id);
+        throw error;
+      }
+    },
+
+    /** submit, approve, return or revise. */
+    async minutesAction(meeting, action, body = {}) {
+      const response = await request(`/meeting/meeting/${meeting.id}/minutes/${action}`, { method: "POST", body });
+      succesAlert(response.message);
+      await this.fetchMeeting(meeting.id);
+      this.fetchActivities(meeting.id).catch(() => {});
+
+      return response.data;
+    },
+
+    async saveOutcome(meeting, kind, item, body) {
+      const url = item ? `/meeting/meeting/${meeting.id}/${kind}/${item.id}` : `/meeting/meeting/${meeting.id}/${kind}`;
+      const response = await request(url, { method: item ? "PUT" : "POST", body });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async removeOutcome(meeting, kind, item) {
+      const response = await request(`/meeting/meeting/${meeting.id}/${kind}/${item.id}`, { method: "DELETE" });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
     async fetchCarryForward(meeting) {
       const response = await request(`/meeting/meeting/${meeting.id}/carry-forward`);
 

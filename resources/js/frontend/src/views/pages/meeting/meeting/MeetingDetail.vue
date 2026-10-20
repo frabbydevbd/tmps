@@ -4,6 +4,8 @@ import { useMeetingStore } from "@/store/features/meeting/Meeting.js";
 import ActionItemTaskDialog from "@/views/pages/meeting/meeting/ActionItemTaskDialog.vue";
 import MeetingAgendaHistory from "@/views/pages/meeting/meeting/MeetingAgendaHistory.vue";
 import MeetingCarryForwardDialog from "@/views/pages/meeting/meeting/MeetingCarryForwardDialog.vue";
+import MeetingMinutes from "@/views/pages/meeting/meeting/MeetingMinutes.vue";
+import MeetingOutcomes from "@/views/pages/meeting/meeting/MeetingOutcomes.vue";
 import MeetingPreparation from "@/views/pages/meeting/meeting/MeetingPreparation.vue";
 import MeetingFormDrawer from "@/views/pages/meeting/meeting/MeetingFormDrawer.vue";
 import {
@@ -126,22 +128,9 @@ const saveAgenda = async () => {
 const isHistoryOpen = ref(false);
 const isCarryOpen = ref(false);
 
-// Notes -------------------------------------------------------------------
-const notesDraft = ref("");
-watch(() => meeting.value?.notes, (value) => (notesDraft.value = value ?? ""), { immediate: true });
-const notesDirty = computed(() => (notesDraft.value || "") !== (meeting.value?.notes || ""));
-const isSavingNotes = ref(false);
-const saveNotes = async () => {
-  isSavingNotes.value = true;
-  try {
-    await meetingStore.patch(meeting.value, { notes: notesDraft.value || null });
-    succesAlert("Notes saved.");
-  } catch {
-    // The error was shown.
-  } finally {
-    isSavingNotes.value = false;
-  }
-};
+// While the minutes are in review or approved, the record they cover cannot change.
+const minutesLocked = computed(() => meeting.value?.minutes_status && meeting.value.minutes_status !== "draft");
+const canEditRecord = computed(() => canManage.value && !minutesLocked.value);
 
 // Action items ------------------------------------------------------------
 const newAction = reactive({ title: "", assignee_id: null, due_date: null, busy: false });
@@ -386,7 +375,7 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
                 <VBtn v-if="meeting.agenda_version && !agendaDraft" variant="text" size="small" color="secondary" prepend-icon="tabler-history" @click="isHistoryOpen = true">
                   v{{ meeting.agenda_version }}
                 </VBtn>
-                <VBtn v-if="canManage && !agendaDraft" variant="text" size="small" @click="editAgenda">{{ meeting.agenda?.length ? "Edit" : "Add agenda" }}</VBtn>
+                <VBtn v-if="canEditRecord && !agendaDraft" variant="text" size="small" @click="editAgenda">{{ meeting.agenda?.length ? "Edit" : "Add agenda" }}</VBtn>
               </template>
             </VCardItem>
             <VDivider />
@@ -434,29 +423,8 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             </div>
           </VCard>
 
-          <!-- Notes -->
-          <VCard>
-            <VCardItem class="py-3">
-              <VCardTitle class="text-h6">Notes</VCardTitle>
-              <VCardSubtitle>Decisions and discussion points</VCardSubtitle>
-            </VCardItem>
-            <VDivider />
-            <VCardText>
-              <AppTextarea
-                v-if="canManage"
-                v-model="notesDraft"
-                placeholder="Decisions, discussion points and anything worth remembering…"
-                rows="4"
-                auto-grow
-              />
-              <p v-else-if="meeting.notes" class="text-body-1 pre-line mb-0">{{ meeting.notes }}</p>
-              <p v-else class="text-body-2 text-disabled mb-0">No notes yet.</p>
-              <div v-if="canManage && notesDirty" class="d-flex justify-end gap-2 mt-2">
-                <VBtn variant="outlined" color="secondary" size="small" @click="notesDraft = meeting.notes ?? ''">Discard</VBtn>
-                <VBtn size="small" :loading="isSavingNotes" @click="saveNotes">Save notes</VBtn>
-              </div>
-            </VCardText>
-          </VCard>
+          <MeetingMinutes :meeting="meeting" />
+          <MeetingOutcomes :meeting="meeting" :can-manage="canManage" />
 
           <!-- Action items: follow-up work that becomes tasks -->
           <VCard>
@@ -476,7 +444,7 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             </VCardItem>
             <VDivider />
 
-            <div v-if="canManage && meeting.carry_forward_count" class="carry-banner">
+            <div v-if="canEditRecord && meeting.carry_forward_count" class="carry-banner">
               <VIcon icon="tabler-arrow-forward-up" size="18" color="warning" />
               <span class="flex-grow-1 text-body-2">
                 {{ meeting.carry_forward_count }} action item{{ meeting.carry_forward_count === 1 ? " is" : "s are" }} still open from the previous meeting.
@@ -485,7 +453,7 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             </div>
 
             <!-- How it works, until the first item is added -->
-            <div v-if="canManage && !meeting.action_items?.length" class="action-steps">
+            <div v-if="canEditRecord && !meeting.action_items?.length" class="action-steps">
               <div class="action-step">
                 <span class="action-step__no">1</span>
                 <span><b>Write</b> what needs to be done below, with an owner and a due date.</span>
@@ -531,12 +499,16 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
                 <VBtn v-if="canConvert" size="small" variant="tonal" prepend-icon="tabler-arrow-right-circle" @click="openTaskDialog(item)">
                   Make task
                 </VBtn>
-                <IconBtn size="small" aria-label="Remove action item" @click="meetingStore.removeActionItem(meeting, item)"><VIcon icon="tabler-trash" size="18" /></IconBtn>
+                <IconBtn v-if="canEditRecord" size="small" aria-label="Remove action item" @click="meetingStore.removeActionItem(meeting, item)"><VIcon icon="tabler-trash" size="18" /></IconBtn>
               </template>
               <VChip v-else size="small" variant="outlined" class="text-medium-emphasis">Not a task yet</VChip>
             </div>
 
-            <div v-if="canManage" class="action-add">
+            <div v-if="canManage && minutesLocked" class="action-note">
+              <VIcon icon="tabler-lock" size="14" />
+              The minutes are {{ meeting.minutes_status === "approved" ? "approved" : "in review" }}, so action items cannot be added or removed. They can still become tasks.
+            </div>
+            <div v-if="canEditRecord" class="action-add">
               <AppTextField
                 v-model="newAction.title"
                 density="compact"
