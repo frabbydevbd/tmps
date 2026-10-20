@@ -153,6 +153,11 @@ class Project extends Model
         return $this->hasMany(ProjectMilestone::class);
     }
 
+    public function deliverables(): HasMany
+    {
+        return $this->hasMany(ProjectDeliverable::class);
+    }
+
     public function archivedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'archived_by');

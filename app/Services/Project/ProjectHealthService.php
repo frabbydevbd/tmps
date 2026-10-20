@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
  * - past_planned_end (off track): open and past its planned end.
  * - milestone_late (at risk; off track once a milestone is
  *   milestone_off_track_days late): an open milestone is past its target.
+ * - deliverable_late (at risk): a deliverable is past due and not accepted.
  * - upstream_late (at risk): a project this one depends on is unfinished
  *   and past its planned end.
  * - over_budget (at risk at 100%, off track at over_budget_off_track_percent).
@@ -39,7 +40,7 @@ final class ProjectHealthService
     /**
      * @param  array<string, int|null>  $taskStats  ProjectService::taskStats() row (with blocked and overdue_urgent)
      * @param  array<string, mixed>  $milestoneStats  ProjectService::milestoneStats() row
-     * @param  array{spent?: float|null, late_upstream?: array<int, string>}  $facts  budget spending and late upstream projects
+     * @param  array{spent?: float|null, late_upstream?: array<int, string>, late_deliverables?: int}  $facts  budget spending, late upstream projects and late deliverables
      * @return array{level: string, label: string, version: int, reasons: array<int, array{code: string, severity: string, message: string}>}|null
      */
     public function evaluate(Project $project, array $taskStats, array $milestoneStats, array $facts = [], ?CarbonImmutable $today = null): ?array
@@ -70,6 +71,10 @@ final class ProjectHealthService
             $daysLate = $oldest ? (int) $oldest->diffInDays($today) : 0;
             $severity = $daysLate >= $rules['milestone_off_track_days'] ? self::OFF_TRACK : self::AT_RISK;
             $add('milestone_late', $severity, $plural($lateMilestones, 'milestone').' past the target date'.($daysLate ? " (up to {$daysLate} days late)" : ''));
+        }
+
+        if ($lateDeliverables = (int) ($facts['late_deliverables'] ?? 0)) {
+            $add('deliverable_late', self::AT_RISK, $plural($lateDeliverables, 'deliverable').' past the due date and not accepted');
         }
 
         foreach ($facts['late_upstream'] ?? [] as $code) {

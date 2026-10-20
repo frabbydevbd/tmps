@@ -4,6 +4,7 @@ namespace App\Services\Project;
 
 use App\Exceptions\ApiException;
 use App\Models\Project\Project;
+use App\Models\Project\ProjectDeliverable;
 use App\Models\Project\ProjectMilestone;
 use App\Models\Task\Task;
 use App\Models\Task\TaskActivity;
@@ -96,6 +97,10 @@ final class ProjectMilestoneService
                     $open = $milestone->tasks()->withoutGlobalScopes()->open()->count();
                     if ($open > 0) {
                         throw new ApiException("Close or move the {$open} open task".($open === 1 ? '' : 's').' of this milestone first.', 422);
+                    }
+                    $pending = $milestone->deliverables()->where('status', '!=', ProjectDeliverable::STATUS_ACCEPTED)->count();
+                    if ($pending > 0) {
+                        throw new ApiException("{$pending} deliverable".($pending === 1 ? ' is' : 's are').' not accepted yet.', 422);
                     }
                     $milestone->forceFill(['completed_at' => now(), 'completed_by' => auth('api')->id()]);
                 } else {

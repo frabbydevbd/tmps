@@ -5,6 +5,7 @@ namespace App\Services\Project;
 use App\Exceptions\ApiException;
 use App\Models\Employee\Employee;
 use App\Models\Project\Project;
+use App\Models\Project\ProjectDeliverable;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\User;
@@ -125,7 +126,22 @@ final class ProjectService
      */
     public function healthFacts(Collection $projects): array
     {
-        return [];
+        $ids = $projects->pluck('id')->all();
+        if (! $ids) {
+            return [];
+        }
+
+        $lateDeliverables = DB::table('project_deliverables')
+            ->whereIn('project_id', $ids)
+            ->where('status', '!=', ProjectDeliverable::STATUS_ACCEPTED)
+            ->where('due_date', '<', now()->toDateString())
+            ->groupBy('project_id')
+            ->selectRaw('project_id, COUNT(*) as late')
+            ->pluck('late', 'project_id');
+
+        return collect($ids)->mapWithKeys(fn (int $id) => [$id => [
+            'late_deliverables' => (int) ($lateDeliverables[$id] ?? 0),
+        ]])->all();
     }
 
     /**

@@ -16,6 +16,7 @@ use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Project\ProjectController;
+use App\Http\Controllers\v1\Project\ProjectDeliverableController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskAttachmentController;
@@ -112,10 +113,18 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
             Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
             Route::get('milestones', [ProjectMilestoneController::class, 'index'])->middleware('permission:project.access')->name('project.milestone.index');
+            Route::middleware('permission:project.access')->scopeBindings()->group(function () {
+                Route::get('deliverables', [ProjectDeliverableController::class, 'index'])->name('project.deliverable.index');
+                // Owners move their own deliverables; the service checks who may make each move.
+                Route::post('deliverables/{deliverable}/status', [ProjectDeliverableController::class, 'status'])->name('project.deliverable.status');
+            });
             Route::middleware('permission:project.edit')->scopeBindings()->group(function () {
                 Route::post('milestones', [ProjectMilestoneController::class, 'store'])->name('project.milestone.store');
                 Route::put('milestones/{milestone}', [ProjectMilestoneController::class, 'update'])->name('project.milestone.update');
                 Route::delete('milestones/{milestone}', [ProjectMilestoneController::class, 'destroy'])->name('project.milestone.destroy');
+                Route::post('deliverables', [ProjectDeliverableController::class, 'store'])->name('project.deliverable.store');
+                Route::put('deliverables/{deliverable}', [ProjectDeliverableController::class, 'update'])->name('project.deliverable.update');
+                Route::delete('deliverables/{deliverable}', [ProjectDeliverableController::class, 'destroy'])->name('project.deliverable.destroy');
             });
         });
     });

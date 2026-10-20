@@ -42,6 +42,11 @@ class ProjectMilestone extends Model
         return $this->hasMany(Task::class, 'milestone_id');
     }
 
+    public function deliverables(): HasMany
+    {
+        return $this->hasMany(ProjectDeliverable::class, 'milestone_id');
+    }
+
     public function completedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'completed_by');
