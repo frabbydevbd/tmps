@@ -438,5 +438,39 @@ class PermissionSeeder extends Seeder
             'name' => 'Delete Own Time Entries',
             'slug' => 'time-entry.destroy',
         ]);
+
+        $meetingManage = PermissionGroup::updateOrCreate([
+            'name' => 'Meeting Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Access All Meetings',
+            'slug' => 'all.meeting.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Access Meeting',
+            'slug' => 'meeting.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Schedule Meeting',
+            'slug' => 'meeting.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Edit Meeting',
+            'slug' => 'meeting.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Cancel Meeting',
+            'slug' => 'meeting.destroy',
+        ]);
     }
 }

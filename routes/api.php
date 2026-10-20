@@ -6,6 +6,8 @@ use App\Http\Controllers\v1\Authentication\TwoFactorAuthController;
 use App\Http\Controllers\v1\Authorization\RoleManageController;
 use App\Http\Controllers\v1\Configaration\GenderController;
 use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
+use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
+use App\Http\Controllers\v1\Meeting\MeetingController;
 use App\Http\Controllers\v1\Organization\BranchController;
 use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
@@ -152,5 +154,32 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
     Route::prefix('time-tracking')->group(function () {
         Route::apiResource('time-entry', TimeEntryController::class)
             ->parameters(['time-entry' => 'timeEntry'])->middleware('permission:time-entry');
+    });
+
+    Route::prefix('meeting')->group(function () {
+        Route::get('summary', [MeetingController::class, 'summary'])->middleware('permission:meeting.access')->name('meeting.summary');
+        Route::post('conflicts', [MeetingController::class, 'conflicts'])->middleware('permission:meeting.access')->name('meeting.conflicts');
+        Route::post('availability', [MeetingController::class, 'availability'])->middleware('permission:meeting.access')->name('meeting.availability');
+        Route::get('conference-providers', [MeetingController::class, 'conferenceProviders'])->middleware('permission:meeting.access')->name('meeting.conference-providers');
+        Route::get('form-context', [MeetingController::class, 'formContext'])->middleware('permission:meeting.create')->name('meeting.form-context');
+        // Cancelling keeps the meeting in history, so there is no delete.
+        Route::apiResource('meeting', MeetingController::class)->except('destroy')->middleware('permission:meeting');
+        Route::prefix('meeting/{meeting}')->group(function () {
+            Route::post('cancel', [MeetingController::class, 'cancel'])->middleware('permission:meeting.destroy')->name('meeting.cancel');
+            Route::post('rsvp', [MeetingController::class, 'rsvp'])->middleware('permission:meeting.access')->name('meeting.rsvp');
+            Route::post('conference/sync', [MeetingController::class, 'syncConference'])->middleware('permission:meeting.edit')->name('meeting.conference.sync');
+            Route::post('calendar/sync', [MeetingController::class, 'syncCalendar'])->middleware('permission:meeting.edit')->name('meeting.calendar.sync');
+            Route::post('attendance', [MeetingController::class, 'attendance'])->middleware('permission:meeting.edit')->name('meeting.attendance');
+            Route::put('agenda', [MeetingController::class, 'agenda'])->middleware('permission:meeting.edit')->name('meeting.agenda');
+            Route::get('activities', [MeetingController::class, 'activities'])->middleware('permission:meeting.access')->name('meeting.activities');
+
+            Route::middleware('permission:meeting.edit')->scopeBindings()->group(function () {
+                Route::post('action-items', [MeetingActionItemController::class, 'store'])->name('meeting.action-item.store');
+                Route::put('action-items/{actionItem}', [MeetingActionItemController::class, 'update'])->name('meeting.action-item.update');
+                Route::delete('action-items/{actionItem}', [MeetingActionItemController::class, 'destroy'])->name('meeting.action-item.destroy');
+                Route::post('action-items/convert-all', [MeetingActionItemController::class, 'convertAll'])->name('meeting.action-item.convert-all');
+                Route::post('action-items/{actionItem}/convert', [MeetingActionItemController::class, 'convert'])->name('meeting.action-item.convert');
+            });
+        });
     });
 });

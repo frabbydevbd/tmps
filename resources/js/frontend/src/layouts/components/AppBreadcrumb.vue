@@ -6,6 +6,7 @@ const pageCrumb = currentPageCrumb();
 const SECTIONS = [
   { prefix: "project-", section: "Work Management" },
   { prefix: "task-", section: "Work Management" },
+  { prefix: "meeting-", section: "Work Management" },
   { prefix: "employee-", section: "People" },
   { prefix: "organization-", section: "Organization" },
   { prefix: "setting-", section: "Settings" },
@@ -18,6 +19,8 @@ const PAGES = {
   "project-project-id": { title: "Projects", to: { name: "project-project" } },
   "task-task": { title: "Tasks" },
   "task-task-id": { title: "Tasks", to: { name: "task-task" } },
+  "meeting-meeting": { title: "Meetings" },
+  "meeting-meeting-id": { title: "Meetings", to: { name: "meeting-meeting" } },
   "task-task-template": { title: "Task Templates" },
   "task-task-status": { title: "Task Statuses" },
   "employee-employee": { title: "Employees" },

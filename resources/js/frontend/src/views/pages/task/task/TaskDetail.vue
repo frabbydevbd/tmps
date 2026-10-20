@@ -211,6 +211,10 @@ watch(() => props.taskId, load);
                   Created by {{ task.createdBy?.name ?? "system" }} {{ timeAgo(task.created_at) }}
                   · updated {{ timeAgo(task.updated_at) }}
                   <template v-if="task.origin_type === 'template'"> · from a template</template>
+                  <template v-if="task.origin_type === 'meeting'">
+                    · from
+                    <RouterLink :to="{ name: 'meeting-meeting-id', params: { id: task.origin_id } }">a meeting</RouterLink>
+                  </template>
                   <template v-if="task.occurrence_date"> · occurrence of {{ formatDate(task.occurrence_date) }}</template>
                   <template v-if="task.origin_type === 'duplicate'">
                     · copy of

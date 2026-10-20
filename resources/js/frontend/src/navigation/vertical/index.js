@@ -9,7 +9,7 @@ export default [
   },
   {
     heading: "Work Management",
-    permission: ["project", "task", "taskTemplate", "workload"],
+    permission: ["project", "task", "meeting", "taskTemplate", "workload"],
   },
   {
     title: "Projects",
@@ -22,6 +22,12 @@ export default [
     icon: { icon: "tabler-list-check" },
     to: { name: "task-task" },
     permission: "task",
+  },
+  {
+    title: "Meetings",
+    icon: { icon: "tabler-calendar-event" },
+    to: { name: "meeting-meeting" },
+    permission: "meeting",
   },
   {
     title: "Team Workload",

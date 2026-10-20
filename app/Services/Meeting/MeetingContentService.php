@@ -1,0 +1,262 @@
+<?php
+
+namespace App\Services\Meeting;
+
+use App\Exceptions\ApiException;
+use App\Models\Employee\Employee;
+use App\Models\Meeting\Meeting;
+use App\Models\Meeting\MeetingActionItem;
+use App\Models\Project\Project;
+use App\Models\Task\Task;
+use App\Services\Task\TaskService;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * What happens in a meeting: the agenda and the action items that come out
+ * of it, which can be turned into tasks.
+ */
+final class MeetingContentService
+{
+    public const TASK_ORIGIN = 'meeting';
+
+    public function __construct(
+        private readonly MeetingService $meetings,
+        private readonly TaskService $tasks,
+    ) {}
+
+    /**
+     * Replace the agenda with the given ordered items. Items with an id keep it.
+     *
+     * @param  array<int, array{id?: int, title: string, description?: ?string, owner_id?: ?int, duration_minutes?: ?int}>  $items
+     */
+    public function saveAgenda(Meeting $meeting, array $items): Meeting
+    {
+        $this->assertWritable($meeting);
+        // Validated nested arrays can come back out of key order; the keys are the positions.
+        ksort($items);
+        $this->assertAssignable(array_filter(array_column($items, 'owner_id')), $meeting);
+
+        DB::transaction(function () use ($meeting, $items) {
+            $before = $meeting->agendaItems()->pluck('title')->all();
+            $keptIds = [];
+            foreach (array_values($items) as $position => $item) {
+                $attributes = [
+                    'position' => $position,
+                    'title' => $item['title'],
+                    'description' => $item['description'] ?? null,
+                    'owner_id' => $item['owner_id'] ?? null,
+                    'duration_minutes' => $item['duration_minutes'] ?? null,
+                ];
+                $existing = isset($item['id']) ? $meeting->agendaItems()->whereKey($item['id'])->first() : null;
+                if ($existing) {
+                    $existing->update($attributes);
+                    $keptIds[] = $existing->id;
+                } else {
+                    $keptIds[] = $meeting->agendaItems()->create($attributes)->id;
+                }
+            }
+            $meeting->agendaItems()->whereNotIn('id', $keptIds)->delete();
+
+            $after = array_column($items, 'title');
+            if ($before !== $after) {
+                $this->meetings->record($meeting, 'agenda_updated', ['agenda' => ['from' => $before, 'to' => $after]]);
+            }
+        });
+
+        return $this->meetings->showMeeting($meeting->refresh());
+    }
+
+    /**
+     * @param  array{title: string, assignee_id?: ?int, due_date?: ?string}  $data
+     */
+    public function storeActionItem(Meeting $meeting, array $data): Meeting
+    {
+        $this->assertWritable($meeting);
+        $this->assertAssignable(array_filter([$data['assignee_id'] ?? null]), $meeting);
+
+        DB::transaction(function () use ($meeting, $data) {
+            $item = $meeting->actionItems()->create([
+                'title' => $data['title'],
+                'assignee_id' => $data['assignee_id'] ?? null,
+                'due_date' => $data['due_date'] ?? null,
+            ]);
+            $this->meetings->record($meeting, 'action_added', ['action_item' => ['to' => $item->title]]);
+        });
+
+        return $this->meetings->showMeeting($meeting->refresh());
+    }
+
+    /**
+     * Converted items follow their task and can no longer be edited here.
+     */
+    public function updateActionItem(Meeting $meeting, MeetingActionItem $item, array $data): Meeting
+    {
+        $this->assertWritable($meeting);
+        $this->assertOpenItem($item);
+        if (array_key_exists('assignee_id', $data) && $data['assignee_id'] !== $item->assignee_id) {
+            $this->assertAssignable(array_filter([$data['assignee_id']]), $meeting);
+        }
+
+        $item->update(array_intersect_key($data, array_flip(['title', 'assignee_id', 'due_date'])));
+
+        return $this->meetings->showMeeting($meeting->refresh());
+    }
+
+    public function destroyActionItem(Meeting $meeting, MeetingActionItem $item): Meeting
+    {
+        $this->assertWritable($meeting);
+        $this->assertOpenItem($item);
+
+        DB::transaction(function () use ($meeting, $item) {
+            $item->delete();
+            $this->meetings->record($meeting, 'action_removed', ['action_item' => ['from' => $item->title]]);
+        });
+
+        return $this->meetings->showMeeting($meeting->refresh());
+    }
+
+    /**
+     * Create a task from an action item, once. The task goes into the chosen
+     * project (project_id, null for none), otherwise the meeting's project
+     * when it still takes tasks, and follows every task rule.
+     *
+     * @param  array{title?: string, assignee_id?: ?int, due_date?: ?string, priority?: ?int, project_id?: ?int}  $data
+     */
+    public function convertActionItem(Meeting $meeting, MeetingActionItem $item, array $data): Meeting
+    {
+        $this->assertCanConvert($meeting);
+        $projectId = $this->taskProjectId($meeting, $data);
+
+        DB::transaction(fn () => $this->convertItem($meeting, $item, $data, $projectId));
+
+        return $this->meetings->showMeeting($meeting->refresh());
+    }
+
+    /**
+     * Turn every open action item into a task with its own owner and due
+     * date. Each item is converted on its own, so one that breaks a task rule
+     * (for example an owner outside the user's scope) does not stop the rest.
+     *
+     * @param  array{project_id?: ?int}  $data
+     * @return array{meeting: Meeting, converted: int, failed: array<int, array{id: int, title: string, message: string}>}
+     */
+    public function convertAllActionItems(Meeting $meeting, array $data): array
+    {
+        $this->assertCanConvert($meeting);
+        $projectId = $this->taskProjectId($meeting, $data);
+
+        $converted = 0;
+        $failed = [];
+        foreach ($meeting->actionItems()->whereNull('task_id')->orderBy('id')->get() as $item) {
+            try {
+                DB::transaction(fn () => $this->convertItem($meeting, $item, [], $projectId));
+                $converted++;
+            } catch (ApiException|ValidationException $exception) {
+                $failed[] = [
+                    'id' => $item->id,
+                    'title' => $item->title,
+                    'message' => $exception instanceof ValidationException
+                        ? collect($exception->errors())->flatten()->first()
+                        : $exception->getMessage(),
+                ];
+            }
+        }
+
+        if ($converted === 0 && $failed === []) {
+            throw new ApiException('There are no open action items to turn into tasks.', 422);
+        }
+
+        return ['meeting' => $this->meetings->showMeeting($meeting->refresh()), 'converted' => $converted, 'failed' => $failed];
+    }
+
+    /**
+     * Must run inside a transaction: locks the item so it becomes one task only.
+     */
+    private function convertItem(Meeting $meeting, MeetingActionItem $item, array $data, ?int $projectId): Task
+    {
+        $item = MeetingActionItem::lockForUpdate()->findOrFail($item->id);
+        $this->assertOpenItem($item);
+
+        $task = $this->tasks->storeTask(array_filter([
+            'title' => $data['title'] ?? $item->title,
+            'description' => "From meeting {$meeting->code} · {$meeting->title} on ".CarbonImmutable::instance($meeting->starts_at)->setTimezone($meeting->timezone)->format('j M Y').'.',
+            'assignee_id' => array_key_exists('assignee_id', $data) ? $data['assignee_id'] : $item->assignee_id,
+            'due_date' => array_key_exists('due_date', $data) ? $data['due_date'] : $item->due_date?->toDateString(),
+            'priority' => $data['priority'] ?? null,
+            'project_id' => $projectId,
+        ], fn ($value) => $value !== null));
+
+        Task::withoutGlobalScopes()->whereKey($task->id)->update(['origin_type' => self::TASK_ORIGIN, 'origin_id' => $meeting->id]);
+        $item->update(['task_id' => $task->id, 'converted_at' => now()]);
+        $this->meetings->record($meeting, 'action_converted', ['action_item' => ['to' => $item->title, 'task' => ['id' => $task->id, 'code' => $task->code]]]);
+
+        return $task;
+    }
+
+    private function assertCanConvert(Meeting $meeting): void
+    {
+        $this->assertWritable($meeting);
+        if (! auth('api')->user()->check('task.create')) {
+            throw new ApiException('You need permission to create tasks to convert action items.', 403);
+        }
+    }
+
+    /**
+     * The project new tasks go into: the one asked for (null for none), or by
+     * default the meeting's project while it still takes tasks.
+     */
+    private function taskProjectId(Meeting $meeting, array $data): ?int
+    {
+        if (! array_key_exists('project_id', $data)) {
+            $project = $meeting->project_id ? Project::accessible()->find($meeting->project_id) : null;
+
+            return $project?->acceptsTasks() ? $project->id : null;
+        }
+        if ($data['project_id'] === null) {
+            return null;
+        }
+
+        $project = Project::accessible()->find($data['project_id']);
+        if (! $project) {
+            throw new ApiException('The selected project was not found.', 422);
+        }
+        if (! $project->acceptsTasks()) {
+            throw new ApiException("{$project->name} is not taking new tasks.", 422);
+        }
+
+        return $project->id;
+    }
+
+    private function assertWritable(Meeting $meeting): void
+    {
+        if (! $meeting->isManageableBy(auth('api')->user())) {
+            throw new ApiException('Only the organizer, chair or a meeting admin can change this meeting.', 403);
+        }
+        if ($meeting->isCancelled()) {
+            throw new ApiException('This meeting is cancelled.', 422);
+        }
+    }
+
+    private function assertOpenItem(MeetingActionItem $item): void
+    {
+        if ($item->isConverted()) {
+            throw new ApiException('This action item is already a task. Change the task instead.', 422);
+        }
+    }
+
+    /**
+     * Owners and assignees are active people the user can reach, or people already in the meeting.
+     *
+     * @param  array<int, int|string>  $employeeIds
+     */
+    private function assertAssignable(array $employeeIds, Meeting $meeting): void
+    {
+        $employeeIds = array_values(array_unique(array_map('intval', $employeeIds)));
+        $outside = array_diff($employeeIds, $meeting->participants()->pluck('employee_id')->all());
+        if ($outside && Employee::query()->where('is_active', true)->whereIn('id', $outside)->count() !== count($outside)) {
+            throw new ApiException('One or more selected people are inactive or outside your access.', 422);
+        }
+    }
+}

@@ -87,6 +87,12 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      meeting: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
     },
   }),
 
@@ -178,6 +184,12 @@ export const usePermissionStore = defineStore({
             edit: false,
           },
           timeEntry: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          meeting: {
             access: false,
             create: false,
             edit: false,
@@ -276,6 +288,10 @@ export const usePermissionStore = defineStore({
           if (permission.slug === "time-entry.create") permissions.timeEntry.create = true;
           if (permission.slug === "time-entry.edit") permissions.timeEntry.edit = true;
           if (permission.slug === "time-entry.destroy") permissions.timeEntry.delete = true;
+          if (permission.slug === "meeting.access") permissions.meeting.access = true;
+          if (permission.slug === "meeting.create") permissions.meeting.create = true;
+          if (permission.slug === "meeting.edit") permissions.meeting.edit = true;
+          if (permission.slug === "meeting.destroy") permissions.meeting.delete = true;
         });
 
         this.permissions = permissions;
