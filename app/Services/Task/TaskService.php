@@ -53,6 +53,7 @@ final class TaskService
                 ->orderByRaw("CASE source WHEN 'assignee' THEN 0 WHEN 'member' THEN 1 ELSE 2 END")->orderBy('id'),
         ])
             ->withCount($this->progressCounts())
+            ->withSum('timeEntries as logged_minutes', 'minutes')
             ->accessible()
             ->dataFilter($data);
 
@@ -119,6 +120,7 @@ final class TaskService
         $columns = $statuses->map(function (TaskStatus $status) use ($filters, $totals, $perColumn, $offset) {
             $tasks = Task::with($this->listRelations())
                 ->withCount($this->progressCounts())
+                ->withSum('timeEntries as logged_minutes', 'minutes')
                 ->accessible()
                 ->dataFilter($filters)
                 ->where('tasks.task_status_id', $status->id)
@@ -559,7 +561,8 @@ final class TaskService
             'children' => fn ($query) => $query->accessible()
                 ->with(['status:id,name,category,color', 'assignee:id,name,code,image'])
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
-        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()]);
+        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()])
+            ->loadSum('timeEntries as logged_minutes', 'minutes');
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
         $task->latestReview = $task->activities()->with('user:id,name,image,email')

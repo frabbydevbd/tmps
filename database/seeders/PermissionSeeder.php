@@ -410,5 +410,33 @@ class PermissionSeeder extends Seeder
             'name' => 'Manage Capacity',
             'slug' => 'workload.edit',
         ]);
+
+        $timeTracking = PermissionGroup::updateOrCreate([
+            'name' => 'Time Tracking',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Access Own Time Entries',
+            'slug' => 'time-entry.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Log Time',
+            'slug' => 'time-entry.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Edit Own Time Entries',
+            'slug' => 'time-entry.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Delete Own Time Entries',
+            'slug' => 'time-entry.destroy',
+        ]);
     }
 }

@@ -19,6 +19,7 @@ use App\Http\Controllers\v1\Task\TaskRecurrenceController;
 use App\Http\Controllers\v1\Task\TaskSavedViewController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use App\Http\Controllers\v1\Task\TaskTemplateController;
+use App\Http\Controllers\v1\TimeTracking\TimeEntryController;
 use App\Http\Controllers\v1\Workload\EmployeeCapacityController;
 use App\Http\Controllers\v1\Workload\WorkloadController;
 use Illuminate\Support\Facades\Route;
@@ -146,5 +147,10 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::post('employee/{employee}/capacity', [EmployeeCapacityController::class, 'store'])->middleware('permission:workload.edit')->name('employee-capacity.store');
         Route::put('capacity/{capacity}', [EmployeeCapacityController::class, 'update'])->middleware('permission:workload.edit')->name('employee-capacity.update');
         Route::delete('capacity/{capacity}', [EmployeeCapacityController::class, 'destroy'])->middleware('permission:workload.edit')->name('employee-capacity.destroy');
+    });
+
+    Route::prefix('time-tracking')->group(function () {
+        Route::apiResource('time-entry', TimeEntryController::class)
+            ->parameters(['time-entry' => 'timeEntry'])->middleware('permission:time-entry');
     });
 });

@@ -28,6 +28,9 @@ const EVENTS = {
   recurrence_set: { label: "made the task repeat", icon: "tabler-repeat", color: "primary" },
   recurrence_updated: { label: "changed the repeat settings", icon: "tabler-repeat", color: "info" },
   recurrence_stopped: { label: "stopped the repeat", icon: "tabler-repeat-off", color: "secondary" },
+  time_logged: { label: "logged time", icon: "tabler-clock-plus", color: "primary" },
+  time_updated: { label: "corrected logged time", icon: "tabler-clock-edit", color: "info" },
+  time_removed: { label: "removed logged time", icon: "tabler-clock-minus", color: "secondary" },
 };
 export const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -40,6 +43,7 @@ const FIELD_LABELS = {
   start_date: "Start date",
   due_date: "Due date",
   estimate_minutes: "Estimate",
+  story_points: "Story points",
   branch_id: "Branch",
   department_id: "Department",
   team_id: "Team",
@@ -54,8 +58,10 @@ const FIELD_LABELS = {
   depends_on: "Task",
   rule: "Repeat",
   copy: "Copy",
+  minutes: "Time",
+  work_date: "Work date",
 };
-const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy"];
+const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy", "minutes", "work_date"];
 const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
 const describeValue = (field, value) => {
@@ -65,7 +71,7 @@ const describeValue = (field, value) => {
   }
   if (typeof value === "object") return value.name ?? "—";
   if (field === "priority") return PRIORITY_LABELS[value] ?? value;
-  if (field === "estimate_minutes") return formatEstimate(value);
+  if (field === "estimate_minutes" || field === "minutes") return formatEstimate(value);
   if (field.endsWith("date")) return formatDate(value);
   const text = String(value);
 

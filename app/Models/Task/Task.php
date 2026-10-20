@@ -8,6 +8,7 @@ use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\Project\Project;
+use App\Models\TimeTracking\TimeEntry;
 use App\Models\User;
 use App\Traits\TracksUserActions;
 use Illuminate\Database\Eloquent\Builder;
@@ -240,6 +241,14 @@ class Task extends Model
     public function orgUnits(): HasMany
     {
         return $this->hasMany(TaskOrgUnit::class);
+    }
+
+    /**
+     * Time logged against this task by anyone.
+     */
+    public function timeEntries(): HasMany
+    {
+        return $this->hasMany(TimeEntry::class);
     }
 
     public function activities(): HasMany

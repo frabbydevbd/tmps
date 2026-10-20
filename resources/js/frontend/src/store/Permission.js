@@ -81,6 +81,12 @@ export const usePermissionStore = defineStore({
         access: false,
         edit: false,
       },
+      timeEntry: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
     },
   }),
 
@@ -171,6 +177,12 @@ export const usePermissionStore = defineStore({
             access: false,
             edit: false,
           },
+          timeEntry: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
         };
 
         res.permissions.forEach((permission) => {
@@ -260,6 +272,10 @@ export const usePermissionStore = defineStore({
             permissions.taskTemplate.delete = true;
           if (permission.slug === "workload.access") permissions.workload.access = true;
           if (permission.slug === "workload.edit") permissions.workload.edit = true;
+          if (permission.slug === "time-entry.access") permissions.timeEntry.access = true;
+          if (permission.slug === "time-entry.create") permissions.timeEntry.create = true;
+          if (permission.slug === "time-entry.edit") permissions.timeEntry.edit = true;
+          if (permission.slug === "time-entry.destroy") permissions.timeEntry.delete = true;
         });
 
         this.permissions = permissions;

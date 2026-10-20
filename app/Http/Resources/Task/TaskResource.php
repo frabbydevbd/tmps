@@ -96,6 +96,7 @@ class TaskResource extends JsonResource
             'due_date' => $this->due_date?->toDateString(),
             'estimate_minutes' => $this->when(isset($this->company_id), $this->estimate_minutes),
             'story_points' => $this->when(isset($this->company_id), $this->story_points),
+            'logged_minutes' => $this->when(array_key_exists('logged_minutes', $this->resource->getAttributes()), fn () => (int) $this->logged_minutes),
             'completed_at' => $this->when(isset($this->company_id), $this->completed_at),
             'is_overdue' => $this->whenLoaded('status', fn () => $this->isOverdue()),
             'origin_type' => $this->when(isset($this->origin_type), $this->origin_type),
