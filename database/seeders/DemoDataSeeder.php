@@ -23,6 +23,8 @@ class DemoDataSeeder extends Seeder
             ProjectDemoSeeder::class,
             TaskViewDemoSeeder::class,
             TimeEntryDemoSeeder::class,
+            MyWorkDemoSeeder::class,
+            MeetingDemoSeeder::class,
         ]);
     }
 }
