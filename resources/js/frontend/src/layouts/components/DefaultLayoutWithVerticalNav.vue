@@ -3,6 +3,7 @@ import navItems from "@/navigation/vertical";
 
 // Components
 import AppBreadcrumb from "@/layouts/components/AppBreadcrumb.vue";
+import NavBarNotifications from "@/layouts/components/NavBarNotifications.vue";
 import NavSearchBar from "@/layouts/components/NavSearchBar.vue";
 import UserProfile from "@/layouts/components/UserProfile.vue";
 
@@ -125,6 +126,8 @@ const newItems = computed(() => {
             />
           </VList>
         </VMenu>
+
+        <NavBarNotifications />
 
         <UserProfile />
       </div>
