@@ -55,9 +55,9 @@ const submit = async () => {
   <VDialog v-model="isOpen" scrollable :width="$vuetify.display.smAndDown ? 'auto' : 600">
     <DialogCloseBtn @click="isOpen = false" />
     <VCard title="Carry forward open action items">
-      <VCardSubtitle v-if="candidates.previous" class="pb-2">
+      <div v-if="candidates.previous" class="text-body-2 text-medium-emphasis px-6 pb-2">
         From {{ candidates.previous.code }} · {{ shortDate(localDate(candidates.previous.starts_at)) }}. Each item is copied once and stays linked to where it came from.
-      </VCardSubtitle>
+      </div>
       <VCardText>
         <VSkeletonLoader v-if="isLoading" type="list-item-two-line@3" />
         <template v-else>
@@ -100,7 +100,7 @@ const submit = async () => {
       </VCardText>
       <VCardActions class="justify-end px-6 pb-4">
         <VBtn variant="tonal" color="secondary" @click="isOpen = false">Close</VBtn>
-        <VBtn v-if="carryable.length" :loading="isSaving" :disabled="!selected.length" prepend-icon="tabler-arrow-forward-up" @click="submit">
+        <VBtn v-if="carryable.length" variant="flat" color="primary" :loading="isSaving" :disabled="!selected.length" prepend-icon="tabler-arrow-forward-up" @click="submit">
           Carry {{ selected.length }} item{{ selected.length === 1 ? "" : "s" }}
         </VBtn>
       </VCardActions>

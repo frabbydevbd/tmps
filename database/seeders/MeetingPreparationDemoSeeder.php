@@ -63,13 +63,13 @@ class MeetingPreparationDemoSeeder extends Seeder
         $preparation->updateItem($review, $items[0], ['is_done' => true]);
         $preparation->updateItem($review, $items[2], ['is_done' => true]);
 
-        // A second agenda version: release readiness moves first.
+        // A second agenda version: release readiness moves first and is shortened to fit.
         $agenda = $review->agendaItems()->get();
         $content->saveAgenda($review->refresh(), [
-            ['id' => $agenda[2]->id, 'title' => 'Release readiness', 'owner_id' => $agenda[2]->owner_id, 'duration_minutes' => 15],
+            ['id' => $agenda[2]->id, 'title' => 'Release readiness', 'owner_id' => $agenda[2]->owner_id, 'duration_minutes' => 10],
             ['id' => $agenda[0]->id, 'title' => 'Demo: ticket tracking', 'owner_id' => $agenda[0]->owner_id, 'duration_minutes' => 15],
             ['id' => $agenda[1]->id, 'title' => 'Demo: login and SSO screens', 'owner_id' => $agenda[1]->owner_id, 'duration_minutes' => 10],
-            ['title' => 'Open questions', 'duration_minutes' => 10],
+            ['id' => $agenda[3]->id, 'title' => 'Next sprint candidates', 'owner_id' => $agenda[3]->owner_id, 'duration_minutes' => 10],
         ], null, 'Release readiness first; demos can run long');
     }
 
