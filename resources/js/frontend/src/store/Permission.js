@@ -93,6 +93,12 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      integration: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
     },
   }),
 
@@ -195,6 +201,12 @@ export const usePermissionStore = defineStore({
             edit: false,
             delete: false,
           },
+          integration: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
         };
 
         res.permissions.forEach((permission) => {
@@ -292,6 +304,8 @@ export const usePermissionStore = defineStore({
           if (permission.slug === "meeting.create") permissions.meeting.create = true;
           if (permission.slug === "meeting.edit") permissions.meeting.edit = true;
           if (permission.slug === "meeting.destroy") permissions.meeting.delete = true;
+          if (permission.slug === "integration.access") permissions.integration.access = true;
+          if (permission.slug === "integration.edit") permissions.integration.edit = true;
         });
 
         this.permissions = permissions;

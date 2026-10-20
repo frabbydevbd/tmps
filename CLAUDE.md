@@ -112,6 +112,15 @@ This is enforced in three places:
 - Every login is recorded in `login_logs` and tied to the token ID, so sessions can be revoked one at a time.
 - `PUT employee/employee/{employee}` also passes through `employee.access` (`EmployeeCheckMiddleware`). That route expects an encrypted `token` request field `{uid, ti, id}`, issued as `access_token` in the employee show response and valid for 10 hours.
 
+### Integration settings (third-party credentials)
+
+Admins edit third-party credentials (SMTP, Zoom, Google Meet/Calendar, Slack alerts, CIT SSO) in the portal at Settings > Integrations, so nobody has to edit `.env`.
+
+- `config/integrations.php` is the registry. Each group lists fields that map to a `config()` path, plus a type, `secret`, `required` and an optional `test`. Only paths listed there can be set from the UI.
+- Saved values live encrypted in `integration_settings`. `IntegrationSettingService::apply()` runs on boot and before every queued job (`AppServiceProvider`) and writes them over `config()`. A field with no saved value keeps its `.env` value. Secrets are never returned to the browser, only a hint.
+- To add an integration, add a group to the registry and keep reading its values with `config()`; no other code changes are needed. For a "Test connection" button, add a method to `IntegrationConnectionTester` and name it in the group's `test` key.
+- Permissions: `integration.access` (view) and `integration.edit` (save and test).
+
 ### `make:crud` scaffolder
 
 `app/Console/Commands/MakeCrudCommand.php` generates the following from `stubs/crud/*.stub`, in the layering above:

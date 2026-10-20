@@ -472,5 +472,21 @@ class PermissionSeeder extends Seeder
             'name' => 'Cancel Meeting',
             'slug' => 'meeting.destroy',
         ]);
+
+        $integrationManage = PermissionGroup::updateOrCreate([
+            'name' => 'Integration Settings',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $integrationManage->id,
+            'name' => 'View Integration Settings',
+            'slug' => 'integration.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $integrationManage->id,
+            'name' => 'Edit and Test Integration Credentials',
+            'slug' => 'integration.edit',
+        ]);
     }
 }

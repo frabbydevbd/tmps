@@ -15,6 +15,7 @@ use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Project\ProjectController;
+use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
@@ -163,6 +164,14 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
     Route::prefix('time-tracking')->group(function () {
         Route::apiResource('time-entry', TimeEntryController::class)
             ->parameters(['time-entry' => 'timeEntry'])->middleware('permission:time-entry');
+    });
+
+    Route::prefix('setting/integrations')->group(function () {
+        $integrationGroups = array_keys(config('integrations', []));
+
+        Route::get('/', [IntegrationSettingController::class, 'index'])->middleware('permission:integration.access')->name('integration.index');
+        Route::put('{group}', [IntegrationSettingController::class, 'update'])->middleware('permission:integration.edit')->whereIn('group', $integrationGroups)->name('integration.update');
+        Route::post('{group}/test', [IntegrationSettingController::class, 'test'])->middleware(['permission:integration.edit', 'throttle:10,1'])->whereIn('group', $integrationGroups)->name('integration.test');
     });
 
     Route::prefix('meeting')->group(function () {

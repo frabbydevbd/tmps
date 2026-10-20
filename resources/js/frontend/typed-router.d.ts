@@ -36,6 +36,7 @@ declare module 'vue-router/auto-routes' {
     'project-project': RouteRecordInfo<'project-project', '/project/project', Record<never, never>, Record<never, never>>,
     'project-project-id': RouteRecordInfo<'project-project-id', '/project/project/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'reset-password': RouteRecordInfo<'reset-password', '/reset-password', Record<never, never>, Record<never, never>>,
+    'setting-integrations': RouteRecordInfo<'setting-integrations', '/setting/integrations', Record<never, never>, Record<never, never>>,
     'setting-role': RouteRecordInfo<'setting-role', '/setting/role', Record<never, never>, Record<never, never>>,
     'setting-security': RouteRecordInfo<'setting-security', '/setting/security', Record<never, never>, Record<never, never>>,
     'task-task': RouteRecordInfo<'task-task', '/task/task', Record<never, never>, Record<never, never>>,
