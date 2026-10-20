@@ -103,6 +103,14 @@ class Task extends Model
      */
     public ?Collection $seriesOccurrences = null;
 
+    /**
+     * Custom fields that apply to this task, with their values, computed for
+     * the detail response only.
+     *
+     * @var Collection<int, array<string, mixed>>|null
+     */
+    public ?Collection $customFieldValues = null;
+
     protected function casts(): array
     {
         return [

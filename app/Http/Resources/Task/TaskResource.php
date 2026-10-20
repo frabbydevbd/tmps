@@ -92,6 +92,7 @@ class TaskResource extends JsonResource
             'progress' => $this->when($this->resource->progress() !== null, fn () => $this->resource->progress()),
             'checklist' => TaskChecklistItemResource::collection($this->whenLoaded('checklistItems')),
             'comments_count' => $this->when(isset($this->comments_count), $this->comments_count),
+            'custom_fields' => $this->when($this->resource->customFieldValues !== null, fn () => $this->resource->customFieldValues),
             'attachments_count' => $this->when(isset($this->attachments_count), $this->attachments_count),
             'is_blocked' => $this->when(isset($this->open_blockers_count), fn () => $this->open_blockers_count > 0),
             'open_blockers_count' => $this->when(isset($this->open_blockers_count), $this->open_blockers_count),

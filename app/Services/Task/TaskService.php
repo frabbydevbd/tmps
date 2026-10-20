@@ -41,6 +41,7 @@ final class TaskService
     public function __construct(
         protected TaskActivityService $activityService,
         protected TaskOrgUnitService $orgUnits,
+        protected TaskCustomFieldService $customFields,
     ) {}
 
     public function getAllTask(array $data): LengthAwarePaginator
@@ -539,6 +540,7 @@ final class TaskService
         if (! empty($options['include_checklist'])) {
             $this->createChecklist($copy, $original->checklistItems()->pluck('title')->all());
         }
+        $this->customFields->copyValues($original, $copy);
         $this->orgUnits->sync($copy);
         if (! empty($options['include_subtasks'])) {
             $original->children()->accessible()->whereNull('tasks.archived_at')->orderBy('tasks.id')->get()
@@ -578,6 +580,7 @@ final class TaskService
             ->loadSum('timeEntries as logged_minutes', 'minutes');
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
+        $task->customFieldValues = $this->customFields->fieldsForTask($task);
         $task->latestReview = $task->activities()->with('user:id,name,image,email')
             ->whereIn('event', self::REVIEW_EVENTS)->latest('id')->first();
 

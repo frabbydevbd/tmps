@@ -395,6 +395,34 @@ class PermissionSeeder extends Seeder
             'slug' => 'task-template.destroy',
         ]);
 
+        $taskCustomFieldManage = PermissionGroup::updateOrCreate([
+            'name' => 'Task Custom Field Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Access Task Custom Fields',
+            'slug' => 'task-custom-field.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Create Task Custom Field',
+            'slug' => 'task-custom-field.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Edit Task Custom Field',
+            'slug' => 'task-custom-field.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Destroy Task Custom Field',
+            'slug' => 'task-custom-field.destroy',
+        ]);
+
         $workloadManage = PermissionGroup::updateOrCreate([
             'name' => 'Workload Management',
         ]);

@@ -8,10 +8,12 @@ use App\Models\Project\ProjectMilestone;
 use App\Models\Task\Task;
 use App\Models\Task\TaskAttachment;
 use App\Models\Task\TaskComment;
+use App\Models\Task\TaskCustomField;
 use App\Models\User;
 use App\Services\Project\ProjectMilestoneService;
 use App\Services\Task\TaskAttachmentService;
 use App\Services\Task\TaskCommentService;
+use App\Services\Task\TaskCustomFieldService;
 use App\Services\Task\TaskService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
@@ -47,6 +49,7 @@ class CollaborationDemoSeeder extends Seeder
             $this->seedMilestones($portal, $ci, $manager, $member);
             $this->seedComments($portal, $manager, $member);
             $this->seedAttachments($portal, $manager, $member);
+            $this->seedCustomFields($portal, $manager);
         });
 
         Carbon::setTestNow();
@@ -56,6 +59,7 @@ class CollaborationDemoSeeder extends Seeder
         $this->command?->line('  "CI reliability" has a milestone past its target date, so its health shows it');
         $this->command?->line('  "Launch customer self-service portal" → Comments: a thread with @mentions, replies and an edit');
         $this->command?->line('  "Launch customer self-service portal" → Files: a PDF, a spreadsheet and a screenshot');
+        $this->command?->line('  Settings → Task Fields: Platform, Customer ticket, Go-live date, Billable (filled in on the portal tasks)');
     }
 
     private function seedMilestones(Project $portal, Project $ci, User $manager, User $member): void
@@ -165,6 +169,41 @@ class CollaborationDemoSeeder extends Seeder
             $attachments->storeAttachment($task, new UploadedFile($path, $name, null, null, true));
             @unlink($path);
         }
+    }
+
+    /**
+     * Fields for every company and for the demo company, filled in on the
+     * portal project's tasks. An inactive field keeps its old value.
+     */
+    private function seedCustomFields(Project $portal, User $manager): void
+    {
+        if (TaskCustomField::withoutGlobalScopes()->where('name', 'Platform')->exists()) {
+            return;
+        }
+
+        $this->actAs($manager, 10);
+        $create = fn (array $attributes) => TaskCustomField::withoutGlobalScopes()->create([...$attributes, 'is_active' => true]);
+        $platform = $create(['name' => 'Platform', 'type' => TaskCustomField::TYPE_SELECT, 'options' => ['Web', 'Mobile', 'API', 'Internal'], 'help_text' => 'Where the work ships.', 'display_order' => 1]);
+        $ticket = $create(['name' => 'Customer ticket', 'type' => TaskCustomField::TYPE_TEXT, 'help_text' => 'Support ticket that asked for this, e.g. SUP-1042.', 'display_order' => 2, 'company_id' => $portal->company_id]);
+        $goLive = $create(['name' => 'Go-live date', 'type' => TaskCustomField::TYPE_DATE, 'display_order' => 3, 'company_id' => $portal->company_id]);
+        $billable = $create(['name' => 'Billable', 'type' => TaskCustomField::TYPE_CHECKBOX, 'display_order' => 4]);
+        $legacy = $create(['name' => 'Legacy cost centre', 'type' => TaskCustomField::TYPE_TEXT, 'display_order' => 5]);
+
+        $fields = app(TaskCustomFieldService::class);
+        $task = fn (string $title) => Task::where('project_id', $portal->id)->where('title', $title)->whereNull('parent_id')->first();
+        $values = [
+            'Launch customer self-service portal' => [$platform->id => 'Web', $ticket->id => 'SUP-1042', $goLive->id => $this->day(14), $billable->id => true, $legacy->id => 'CC-OLD-17'],
+            'Write the deployment runbook' => [$platform->id => 'Internal', $billable->id => false],
+            'Announce the customer portal launch' => [$platform->id => 'Web', $goLive->id => $this->day(14)],
+        ];
+        foreach ($values as $title => $fieldValues) {
+            if ($target = $task($title)) {
+                $fields->updateTaskValues($target, $fieldValues);
+            }
+        }
+
+        // Retired later: tasks keep the value, new tasks no longer show the field.
+        $legacy->update(['is_active' => false]);
     }
 
     /**

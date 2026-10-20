@@ -4,6 +4,8 @@ use App\Models\Project\Project;
 use App\Models\Project\ProjectMilestone;
 use App\Models\Task\Task;
 use App\Models\Task\TaskComment;
+use App\Models\Task\TaskCustomField;
+use App\Models\Task\TaskCustomFieldValue;
 use Database\Seeders\AccessSeeder;
 use Database\Seeders\CollaborationDemoSeeder;
 use Database\Seeders\DemoDataSeeder;
@@ -56,4 +58,14 @@ test('demo data attaches real files to the launch task', function () {
     expect($names)->toBe(['Beta runbook.pdf', 'Beta customers.csv', 'Login screen.png'])
         ->and($task->attachments()->pluck('mime_type')->all())->toContain('application/pdf', 'image/png');
     $task->attachments->each(fn ($attachment) => Storage::disk('local')->assertExists($attachment->path));
+});
+
+test('demo data defines custom fields with values on the portal tasks', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $task = Task::where('title', 'Launch customer self-service portal')->whereNull('parent_id')->first();
+
+    expect(TaskCustomField::withoutGlobalScopes()->pluck('name')->all())->toContain('Platform', 'Customer ticket', 'Billable')
+        ->and(TaskCustomFieldValue::where('task_id', $task->id)->count())->toBe(5)
+        ->and(TaskCustomField::withoutGlobalScopes()->where('name', 'Legacy cost centre')->value('is_active'))->toBeFalse();
 });

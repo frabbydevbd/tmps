@@ -21,6 +21,7 @@ use App\Http\Controllers\v1\Task\TaskAttachmentController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskCommentController;
 use App\Http\Controllers\v1\Task\TaskController;
+use App\Http\Controllers\v1\Task\TaskCustomFieldController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
 use App\Http\Controllers\v1\Task\TaskRecurrenceController;
 use App\Http\Controllers\v1\Task\TaskSavedViewController;
@@ -115,6 +116,8 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
 
         Route::apiResource('task-template', TaskTemplateController::class)->middleware('permission:task-template');
         Route::get('active/task-templates', [TaskTemplateController::class, 'getActiveTaskTemplate'])->middleware('permission:task.create')->name('task-template.active');
+        Route::apiResource('task-custom-field', TaskCustomFieldController::class)->middleware('permission:task-custom-field');
+        Route::get('active/task-custom-fields', [TaskCustomFieldController::class, 'getActiveTaskCustomField'])->middleware('permission:task.access')->name('task-custom-field.active');
         Route::get('task-template/{taskTemplate}/draft', [TaskTemplateController::class, 'draft'])->middleware('permission:task.create')->name('task-template.draft');
 
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
@@ -159,6 +162,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
                 Route::put('checklist/{checklistItem}', [TaskChecklistController::class, 'update'])->name('task.checklist.update');
                 Route::delete('checklist/{checklistItem}', [TaskChecklistController::class, 'destroy'])->name('task.checklist.destroy');
 
+                Route::put('custom-fields', [TaskCustomFieldController::class, 'updateValues'])->name('task.custom-field.update');
                 Route::post('dependencies', [TaskDependencyController::class, 'store'])->name('task.dependency.store');
                 Route::delete('dependencies/{dependsOn}', [TaskDependencyController::class, 'destroy'])->whereNumber('dependsOn')->name('task.dependency.destroy');
             });
