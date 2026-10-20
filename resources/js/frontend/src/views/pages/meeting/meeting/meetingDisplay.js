@@ -175,6 +175,11 @@ const EVENTS = {
   action_added: { label: "added an action item", icon: "tabler-checkbox", color: "primary" },
   action_removed: { label: "removed an action item", icon: "tabler-trash", color: "secondary" },
   action_converted: { label: "turned an action item into a task", icon: "tabler-arrow-right-circle", color: "success" },
+  action_carried: { label: "carried an action item forward", icon: "tabler-arrow-forward-up", color: "warning" },
+  prep_item_added: { label: "added a preparation step", icon: "tabler-list-check", color: "primary" },
+  prep_item_done: { label: "finished a preparation step", icon: "tabler-checkbox", color: "success" },
+  prep_item_reopened: { label: "reopened a preparation step", icon: "tabler-square", color: "warning" },
+  prep_item_removed: { label: "removed a preparation step", icon: "tabler-list-details", color: "secondary" },
 };
 export const eventOf = (activity) => EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
 
@@ -225,9 +230,11 @@ export const describeChanges = (activity) => {
   if (changes.attendance) {
     lines.push(changes.attendance.map((entry) => `${entry.name}: ${ATTENDANCE.find((item) => item.value === entry.to)?.title ?? "not set"}`).join(", "));
   }
+  if (changes.version?.to) lines.push(`Agenda version ${changes.version.to}`);
+  if (changes.prep_item) lines.push(changes.prep_item.to ?? changes.prep_item.from);
   if (changes.action_item) {
     const item = changes.action_item;
-    lines.push(item.task ? `${item.to} → ${item.task.code}` : (item.to ?? item.from));
+    lines.push(item.task ? `${item.to} → ${item.task.code}` : item.from_meeting ? `${item.to} (from ${item.from_meeting})` : (item.to ?? item.from));
   }
   if (changes.agenda) lines.push(`${changes.agenda.to.length} item${changes.agenda.to.length === 1 ? "" : "s"}`);
 

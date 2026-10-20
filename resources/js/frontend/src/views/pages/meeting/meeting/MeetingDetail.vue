@@ -2,6 +2,9 @@
 import { usePermissionStore } from "@/store/Permission.js";
 import { useMeetingStore } from "@/store/features/meeting/Meeting.js";
 import ActionItemTaskDialog from "@/views/pages/meeting/meeting/ActionItemTaskDialog.vue";
+import MeetingAgendaHistory from "@/views/pages/meeting/meeting/MeetingAgendaHistory.vue";
+import MeetingCarryForwardDialog from "@/views/pages/meeting/meeting/MeetingCarryForwardDialog.vue";
+import MeetingPreparation from "@/views/pages/meeting/meeting/MeetingPreparation.vue";
 import MeetingFormDrawer from "@/views/pages/meeting/meeting/MeetingFormDrawer.vue";
 import {
   ATTENDANCE,
@@ -119,6 +122,9 @@ const saveAgenda = async () => {
     isSavingAgenda.value = false;
   }
 };
+
+const isHistoryOpen = ref(false);
+const isCarryOpen = ref(false);
 
 // Notes -------------------------------------------------------------------
 const notesDraft = ref("");
@@ -377,6 +383,9 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
                 <template v-if="meeting.agenda_minutes"> · {{ meeting.agenda_minutes }} of {{ meeting.duration_minutes }} minutes planned</template>
               </VCardSubtitle>
               <template #append>
+                <VBtn v-if="meeting.agenda_version && !agendaDraft" variant="text" size="small" color="secondary" prepend-icon="tabler-history" @click="isHistoryOpen = true">
+                  v{{ meeting.agenda_version }}
+                </VBtn>
                 <VBtn v-if="canManage && !agendaDraft" variant="text" size="small" @click="editAgenda">{{ meeting.agenda?.length ? "Edit" : "Add agenda" }}</VBtn>
               </template>
             </VCardItem>
@@ -467,6 +476,14 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             </VCardItem>
             <VDivider />
 
+            <div v-if="canManage && meeting.carry_forward_count" class="carry-banner">
+              <VIcon icon="tabler-arrow-forward-up" size="18" color="warning" />
+              <span class="flex-grow-1 text-body-2">
+                {{ meeting.carry_forward_count }} action item{{ meeting.carry_forward_count === 1 ? " is" : "s are" }} still open from the previous meeting.
+              </span>
+              <VBtn size="small" variant="tonal" color="warning" @click="isCarryOpen = true">Review</VBtn>
+            </div>
+
             <!-- How it works, until the first item is added -->
             <div v-if="canManage && !meeting.action_items?.length" class="action-steps">
               <div class="action-step">
@@ -489,6 +506,12 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
                 <div class="text-body-1 text-high-emphasis">{{ item.title }}</div>
                 <div class="text-caption text-medium-emphasis">
                   {{ item.assignee?.name ?? "No owner" }}<template v-if="item.due_date"> · due {{ formatDate(item.due_date) }}</template>
+                  <RouterLink v-if="item.carried_from" :to="{ name: 'meeting-meeting-id', params: { id: item.carried_from.meeting_id } }" class="text-warning">
+                    · carried from {{ item.carried_from.meeting_code }}
+                  </RouterLink>
+                  <template v-for="copy in item.carried_to ?? []" :key="copy.meeting_id">
+                    <RouterLink :to="{ name: 'meeting-meeting-id', params: { id: copy.meeting_id } }"> · carried to {{ copy.meeting_code }}</RouterLink>
+                  </template>
                 </div>
               </div>
               <template v-if="item.task">
@@ -542,9 +565,13 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
           </VCard>
 
           <ActionItemTaskDialog v-model="taskDialog.open" :meeting="meeting" :item="taskDialog.item" />
+          <MeetingAgendaHistory v-model="isHistoryOpen" :meeting="meeting" :can-manage="canManage" />
+          <MeetingCarryForwardDialog v-model="isCarryOpen" :meeting="meeting" />
         </div>
 
         <div class="d-flex flex-column gap-3 min-w-0">
+          <MeetingPreparation v-if="!isCancelled" :meeting="meeting" :can-manage="canManage" />
+
           <!-- People -->
           <VCard>
             <VCardItem class="py-3">
@@ -619,6 +646,16 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
 </template>
 
 <style scoped>
+.carry-banner {
+  display: flex;
+  align-items: center;
+  border-block-end: 1px solid rgba(var(--v-border-color), 0.08);
+  background: rgba(var(--v-theme-warning), 0.06);
+  gap: 10px;
+  padding-block: 8px;
+  padding-inline: 16px;
+}
+
 .date-badge {
   display: flex;
   flex: 0 0 auto;

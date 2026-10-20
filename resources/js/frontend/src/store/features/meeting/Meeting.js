@@ -225,9 +225,72 @@ export const useMeetingStore = defineStore("MeetingStore", {
       return response.data;
     },
 
-    async saveAgenda(meeting, items) {
-      const response = await request(`/meeting/meeting/${meeting.id}/agenda`, { method: "PUT", body: { items } });
+    /**
+     * Save the agenda as a new version. Sending the version it was edited
+     * from stops a save over someone else's newer agenda; then the latest is
+     * loaded so nothing is overwritten.
+     */
+    async saveAgenda(meeting, items, note = null) {
+      try {
+        const response = await request(`/meeting/meeting/${meeting.id}/agenda`, {
+          method: "PUT",
+          body: { items, base_version: meeting.agenda_version ?? 0, note },
+        });
+        this.afterChange(response.data);
+
+        return response.data;
+      } catch (error) {
+        if (error.status === 409) await this.fetchMeeting(meeting.id);
+        throw error;
+      }
+    },
+
+    async fetchAgendaVersions(meeting) {
+      const response = await $api(`/meeting/meeting/${meeting.id}/agenda/versions`);
+
+      return response.data;
+    },
+
+    async restoreAgendaVersion(meeting, version) {
+      const response = await request(`/meeting/meeting/${meeting.id}/agenda/versions/${version}/restore`, { method: "POST" });
+      succesAlert(response.message);
       this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async addPrepItem(meeting, item) {
+      const response = await request(`/meeting/meeting/${meeting.id}/preparation-items`, { method: "POST", body: item });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async updatePrepItem(meeting, item, changes) {
+      const response = await request(`/meeting/meeting/${meeting.id}/preparation-items/${item.id}`, { method: "PUT", body: changes });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async removePrepItem(meeting, item) {
+      const response = await request(`/meeting/meeting/${meeting.id}/preparation-items/${item.id}`, { method: "DELETE" });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async fetchCarryForward(meeting) {
+      const response = await request(`/meeting/meeting/${meeting.id}/carry-forward`);
+
+      return response.data;
+    },
+
+    /** Copy the chosen open items of the previous occurrence here. Returns { carried, skipped }. */
+    async carryForward(meeting, itemIds) {
+      const response = await request(`/meeting/meeting/${meeting.id}/carry-forward`, { method: "POST", body: { item_ids: itemIds } });
+      this.afterChange(response.data.meeting);
+      if (!response.data.skipped?.length) succesAlert(response.message);
 
       return response.data;
     },
