@@ -99,6 +99,13 @@ class Project extends Model
      */
     public ?array $budgetSummary = null;
 
+    /**
+     * The earliest open milestone, computed for the portfolio only.
+     *
+     * @var array{name: string, due_date: string, is_overdue: bool}|null
+     */
+    public ?array $nextMilestone = null;
+
     protected function casts(): array
     {
         return [

@@ -20,6 +20,7 @@ use App\Http\Controllers\v1\Project\ProjectController;
 use App\Http\Controllers\v1\Project\ProjectDeliverableController;
 use App\Http\Controllers\v1\Project\ProjectDependencyController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
+use App\Http\Controllers\v1\Project\ProjectPortfolioController;
 use App\Http\Controllers\v1\Project\ProjectTemplateController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskAttachmentController;
@@ -110,6 +111,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
     Route::prefix('project')->group(function () {
         Route::get('active/projects', [ProjectController::class, 'getActiveProject'])->middleware('permission:task.access')->name('project.active');
         Route::get('active/milestones', [ProjectMilestoneController::class, 'getActiveMilestone'])->middleware('permission:task.access')->name('project.milestone.active');
+        Route::get('portfolio', [ProjectPortfolioController::class, 'index'])->middleware('permission:project.access')->name('project.portfolio');
         Route::get('active/project-templates', [ProjectTemplateController::class, 'getActiveTemplate'])->middleware('permission:project.create')->name('project-template.active');
         Route::post('project/from-template', [ProjectTemplateController::class, 'createProject'])->middleware('permission:project.create')->name('project.from-template');
         Route::apiResource('project-template', ProjectTemplateController::class)->only(['index', 'update', 'destroy'])

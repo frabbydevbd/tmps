@@ -17,6 +17,9 @@ return [
     // Currency for new budgets; each project keeps the one it was budgeted in.
     'currency' => env('PROJECT_CURRENCY', 'BDT'),
 
+    // Most projects the portfolio weighs at once; it says when it hit the limit.
+    'portfolio_limit' => (int) env('PROJECT_PORTFOLIO_LIMIT', 2000),
+
     'health' => [
         'version' => 1,
         // Ending within this many days with less than this share done.
