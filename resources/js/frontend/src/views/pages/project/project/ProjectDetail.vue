@@ -5,6 +5,7 @@ import { useTaskStore } from "@/store/features/task/Task.js";
 import AvatarStack from "@/views/pages/project/project/AvatarStack.vue";
 import MeetingList from "@/views/pages/meeting/meeting/MeetingList.vue";
 import ProjectActivity from "@/views/pages/project/project/ProjectActivity.vue";
+import ProjectBudget from "@/views/pages/project/project/ProjectBudget.vue";
 import ProjectHealthPill from "@/views/pages/project/project/ProjectHealthPill.vue";
 import ProjectMembers from "@/views/pages/project/project/ProjectMembers.vue";
 import ProjectMilestones from "@/views/pages/project/project/ProjectMilestones.vue";
@@ -25,6 +26,7 @@ const permission = usePermissionStore();
 const projectPermission = computed(() => permission.getPermission.project);
 const taskPermission = computed(() => permission.getPermission.task);
 const meetingPermission = computed(() => permission.getPermission.meeting);
+const budgetPermission = computed(() => permission.getPermission.projectBudget);
 
 const projectStore = useProjectStore();
 const taskStore = useTaskStore();
@@ -49,6 +51,7 @@ const tabs = computed(() => [
   { value: "tasks", title: "Tasks" },
   { value: "timeline", title: "Timeline" },
   { value: "milestones", title: "Plan", count: project.value?.milestone_stats?.total },
+  ...(budgetPermission.value?.access ? [{ value: "budget", title: "Budget" }] : []),
   ...(meetingPermission.value?.access ? [{ value: "meetings", title: "Meetings" }] : []),
   { value: "members", title: "Members", count: people.value.length },
   { value: "activity", title: "Activity", count: projectStore.activities.meta?.total },
@@ -191,6 +194,7 @@ watch(() => props.projectId, load);
 
       <ProjectOverview v-if="tab === 'overview'" :project="project" :can-edit="canEdit" @go="tab = $event" />
       <TaskList v-else-if="taskLayout" :key="`${project.id}-${route.query.milestone ?? ''}`" :project-id="project.id" :layout-lock="taskLayout" />
+      <ProjectBudget v-else-if="tab === 'budget'" :project="project" @changed="projectStore.refreshProject()" />
       <MeetingList v-else-if="tab === 'meetings'" :key="`meetings-${project.id}`" :project-id="project.id" />
       <ProjectMilestones v-else-if="tab === 'milestones'" :project="project" :can-edit="canEdit" @open-tasks="openMilestoneTasks" />
       <ProjectMembers v-else-if="tab === 'members'" :project="project" :can-edit="canEdit" />

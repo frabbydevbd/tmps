@@ -70,6 +70,10 @@ const EVENTS = {
   deliverable_updated: { label: "changed a deliverable", icon: "tabler-package", color: "info", kind: "milestones" },
   deliverable_status_changed: { label: "moved a deliverable", icon: "tabler-package-export", color: "primary", kind: "milestones" },
   deliverable_removed: { label: "removed a deliverable", icon: "tabler-package-off", color: "secondary", kind: "milestones" },
+  budget_changed: { label: "changed the budget", icon: "tabler-coin", color: "info", kind: "changes" },
+  cost_added: { label: "recorded a cost", icon: "tabler-receipt", color: "primary", kind: "changes" },
+  cost_updated: { label: "corrected a cost", icon: "tabler-receipt", color: "info", kind: "changes" },
+  cost_removed: { label: "removed a cost", icon: "tabler-receipt-off", color: "secondary", kind: "changes" },
 };
 
 export const ACTIVITY_KINDS = [
@@ -94,6 +98,8 @@ const FIELD_LABELS = {
   employees: "People",
   milestone: "Milestone",
   deliverable: "Deliverable",
+  budget: "Budget",
+  cost: "Cost",
   owner_id: "Owner",
   milestone_id: "Milestone",
   due_date: "Target date",
@@ -114,7 +120,7 @@ export const describeChanges = (changes) =>
   Object.entries(changes ?? {})
     .filter(([field]) => FIELD_LABELS[field])
     .map(([field, change]) =>
-      ["employees", "milestone", "deliverable"].includes(field)
+      ["employees", "milestone", "deliverable", "cost"].includes(field) && !(change.from && change.to)
         ? `${field === "employees" ? "" : `${FIELD_LABELS[field]}: `}${describeValue(field, change.to ?? change.from)}`
         : `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`,
     );
