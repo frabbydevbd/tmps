@@ -51,6 +51,8 @@ class Project extends Model
         self::STATUS_CANCELLED => [self::STATUS_PLANNING, self::STATUS_ACTIVE],
     ];
 
+    public const ORIGIN_DUPLICATE = 'duplicate';
+
     public const SORTABLE_COLUMNS = ['id', 'name', 'status', 'planned_start_date', 'planned_end_date', 'updated_at'];
 
     protected $guarded = ['id'];

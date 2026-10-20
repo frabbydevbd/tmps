@@ -49,6 +49,8 @@ class ProjectResource extends JsonResource
             'milestone_stats' => $this->when($this->resource->milestoneStats !== null, fn () => $this->resource->milestoneStats),
             'health' => $this->when($this->resource->milestoneStats !== null, fn () => $this->resource->health),
             'budget' => $this->when($this->resource->budgetSummary !== null, fn () => $this->resource->budgetSummary),
+            'origin_type' => $this->when(isset($this->company_id), $this->origin_type),
+            'origin_id' => $this->when(isset($this->company_id), $this->origin_id),
             'archived_at' => $this->when(isset($this->company_id), $this->archived_at),
             'archivedBy' => $this->whenLoaded('archivedBy', fn () => $this->archivedBy ? new CreatedOrUpdatedByResource($this->archivedBy) : null),
             'lock_version' => $this->when(isset($this->lock_version), $this->lock_version),

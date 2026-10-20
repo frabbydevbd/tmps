@@ -20,6 +20,7 @@ use App\Http\Controllers\v1\Project\ProjectController;
 use App\Http\Controllers\v1\Project\ProjectDeliverableController;
 use App\Http\Controllers\v1\Project\ProjectDependencyController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
+use App\Http\Controllers\v1\Project\ProjectTemplateController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskAttachmentController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
@@ -109,11 +110,17 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
     Route::prefix('project')->group(function () {
         Route::get('active/projects', [ProjectController::class, 'getActiveProject'])->middleware('permission:task.access')->name('project.active');
         Route::get('active/milestones', [ProjectMilestoneController::class, 'getActiveMilestone'])->middleware('permission:task.access')->name('project.milestone.active');
+        Route::get('active/project-templates', [ProjectTemplateController::class, 'getActiveTemplate'])->middleware('permission:project.create')->name('project-template.active');
+        Route::post('project/from-template', [ProjectTemplateController::class, 'createProject'])->middleware('permission:project.create')->name('project.from-template');
+        Route::apiResource('project-template', ProjectTemplateController::class)->only(['index', 'update', 'destroy'])
+            ->parameters(['project-template' => 'projectTemplate'])->middleware('permission:project-template');
         Route::apiResource('project', ProjectController::class)->middleware('permission:project');
         Route::prefix('project/{project}')->group(function () {
             Route::post('restore', [ProjectController::class, 'restore'])->middleware('permission:project.destroy')->name('project.restore');
             Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
             Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
+            Route::post('duplicate', [ProjectTemplateController::class, 'duplicate'])->middleware('permission:project.create')->name('project.duplicate');
+            Route::post('save-as-template', [ProjectTemplateController::class, 'saveFromProject'])->middleware('permission:project-template.create')->name('project.save-as-template');
             Route::get('milestones', [ProjectMilestoneController::class, 'index'])->middleware('permission:project.access')->name('project.milestone.index');
             Route::get('dependencies', [ProjectDependencyController::class, 'index'])->middleware('permission:project.access')->name('project.dependency.index');
             Route::post('dependencies', [ProjectDependencyController::class, 'store'])->middleware('permission:project.edit')->name('project.dependency.store');

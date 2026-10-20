@@ -355,6 +355,18 @@ class PermissionSeeder extends Seeder
             'slug' => 'project-budget.edit',
         ]);
 
+        $projectTemplateManage = PermissionGroup::updateOrCreate([
+            'name' => 'Project Template Management',
+        ]);
+
+        foreach (['access' => 'Access', 'create' => 'Create', 'edit' => 'Edit', 'destroy' => 'Destroy'] as $action => $label) {
+            Permission::updateOrCreate([
+                'permission_group_id' => $projectTemplateManage->id,
+                'name' => "{$label} Project Template",
+                'slug' => "project-template.{$action}",
+            ]);
+        }
+
         $taskStatusManage = PermissionGroup::updateOrCreate([
             'name' => 'Task Status Management',
         ]);
