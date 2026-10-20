@@ -24,6 +24,12 @@ export default [
     permission: "project",
   },
   {
+    title: "Portfolio",
+    icon: { icon: "tabler-chart-dots-3" },
+    to: { name: "project-portfolio" },
+    permission: "project",
+  },
+  {
     title: "Tasks",
     icon: { icon: "tabler-list-check" },
     to: { name: "task-task" },
