@@ -339,6 +339,22 @@ class PermissionSeeder extends Seeder
             'slug' => 'project.destroy',
         ]);
 
+        $projectBudget = PermissionGroup::updateOrCreate([
+            'name' => 'Project Budget',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectBudget->id,
+            'name' => 'See Project Budgets and Costs',
+            'slug' => 'project-budget.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectBudget->id,
+            'name' => 'Manage Project Budgets and Costs',
+            'slug' => 'project-budget.edit',
+        ]);
+
         $taskStatusManage = PermissionGroup::updateOrCreate([
             'name' => 'Task Status Management',
         ]);

@@ -14,6 +14,9 @@ return [
     |
     */
 
+    // Currency for new budgets; each project keeps the one it was budgeted in.
+    'currency' => env('PROJECT_CURRENCY', 'BDT'),
+
     'health' => [
         'version' => 1,
         // Ending within this many days with less than this share done.

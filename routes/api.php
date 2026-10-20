@@ -15,6 +15,7 @@ use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
+use App\Http\Controllers\v1\Project\ProjectBudgetController;
 use App\Http\Controllers\v1\Project\ProjectController;
 use App\Http\Controllers\v1\Project\ProjectDeliverableController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
@@ -113,6 +114,13 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
             Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
             Route::get('milestones', [ProjectMilestoneController::class, 'index'])->middleware('permission:project.access')->name('project.milestone.index');
+            Route::get('budget', [ProjectBudgetController::class, 'show'])->middleware('permission:project-budget.access')->name('project.budget.show');
+            Route::middleware('permission:project-budget.edit')->scopeBindings()->group(function () {
+                Route::put('budget', [ProjectBudgetController::class, 'update'])->name('project.budget.update');
+                Route::post('costs', [ProjectBudgetController::class, 'storeCost'])->name('project.cost.store');
+                Route::put('costs/{cost}', [ProjectBudgetController::class, 'updateCost'])->name('project.cost.update');
+                Route::delete('costs/{cost}', [ProjectBudgetController::class, 'destroyCost'])->name('project.cost.destroy');
+            });
             Route::middleware('permission:project.access')->scopeBindings()->group(function () {
                 Route::get('deliverables', [ProjectDeliverableController::class, 'index'])->name('project.deliverable.index');
                 // Owners move their own deliverables; the service checks who may make each move.

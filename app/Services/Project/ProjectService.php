@@ -115,6 +115,16 @@ final class ProjectService
             if ($user) {
                 $project->abilities = ['manage' => $project->isManageableBy($user)];
             }
+            if ($user?->check('project-budget.access')) {
+                $amount = $project->budget_amount !== null ? (float) $project->budget_amount : null;
+                $spent = round($facts[$project->id]['spent'] ?? 0, 2);
+                $project->budgetSummary = [
+                    'amount' => $amount,
+                    'currency' => $project->currency ?? config('projects.currency'),
+                    'spent' => $spent,
+                    'percent_used' => $amount ? (int) floor($spent * 100 / $amount) : null,
+                ];
+            }
         });
     }
 
@@ -139,8 +149,15 @@ final class ProjectService
             ->selectRaw('project_id, COUNT(*) as late')
             ->pluck('late', 'project_id');
 
+        $spent = DB::table('project_cost_entries')
+            ->whereIn('project_id', $ids)
+            ->groupBy('project_id')
+            ->selectRaw('project_id, SUM(amount) as spent')
+            ->pluck('spent', 'project_id');
+
         return collect($ids)->mapWithKeys(fn (int $id) => [$id => [
             'late_deliverables' => (int) ($lateDeliverables[$id] ?? 0),
+            'spent' => (float) ($spent[$id] ?? 0),
         ]])->all();
     }
 

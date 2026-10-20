@@ -109,7 +109,7 @@ test('budget and upstream facts are rules too', function () {
 
     expect($atBudget['level'])->toBe('at_risk')
         ->and($wayOver['level'])->toBe('off_track')
-        ->and($wayOver['reasons'][0]['message'])->toBe('Spending has reached 120% of the budget')
+        ->and($wayOver['reasons'][0]['message'])->toBe('Spending is more than 10% over the budget')
         ->and($waiting['reasons'][0]['message'])->toBe('Depends on PRJ-00009, which is unfinished and past its planned end');
 });
 

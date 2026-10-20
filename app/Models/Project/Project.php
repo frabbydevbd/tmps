@@ -90,6 +90,13 @@ class Project extends Model
      */
     public ?array $health = null;
 
+    /**
+     * Budget, spending and remaining amount, computed for viewers allowed to see money only.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $budgetSummary = null;
+
     protected function casts(): array
     {
         return [
@@ -103,6 +110,7 @@ class Project extends Model
             'actual_end_date' => 'date',
             'archived_at' => 'datetime',
             'lock_version' => 'integer',
+            'budget_amount' => 'decimal:2',
         ];
     }
 
@@ -151,6 +159,19 @@ class Project extends Model
     public function milestones(): HasMany
     {
         return $this->hasMany(ProjectMilestone::class);
+    }
+
+    public function costEntries(): HasMany
+    {
+        return $this->hasMany(ProjectCostEntry::class);
+    }
+
+    /**
+     * Same as costEntries(); named for the {cost} route parameter.
+     */
+    public function costs(): HasMany
+    {
+        return $this->costEntries();
     }
 
     public function deliverables(): HasMany

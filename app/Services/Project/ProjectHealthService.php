@@ -86,7 +86,10 @@ final class ProjectHealthService
         if ($budget && $spent !== null && $spent >= $budget) {
             $used = (int) floor($spent * 100 / $budget);
             $severity = $used >= $rules['over_budget_off_track_percent'] ? self::OFF_TRACK : self::AT_RISK;
-            $add('over_budget', $severity, "Spending has reached {$used}% of the budget");
+            // No amounts here: health is shown to people who may not see money.
+            $add('over_budget', $severity, $severity === self::OFF_TRACK
+                ? 'Spending is more than '.($rules['over_budget_off_track_percent'] - 100).'% over the budget'
+                : 'Spending has reached the budget');
         }
 
         if ($urgent = (int) ($taskStats['overdue_urgent'] ?? 0)) {
