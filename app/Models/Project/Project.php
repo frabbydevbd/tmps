@@ -76,6 +76,13 @@ class Project extends Model
      */
     public ?array $memberStats = null;
 
+    /**
+     * Milestone counts behind health, computed for responses only.
+     *
+     * @var array{total: int, completed: int, overdue: int}|null
+     */
+    public ?array $milestoneStats = null;
+
     protected function casts(): array
     {
         return [
@@ -132,6 +139,11 @@ class Project extends Model
     public function activities(): HasMany
     {
         return $this->hasMany(ProjectActivity::class);
+    }
+
+    public function milestones(): HasMany
+    {
+        return $this->hasMany(ProjectMilestone::class);
     }
 
     public function archivedBy(): BelongsTo

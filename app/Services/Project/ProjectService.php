@@ -33,10 +33,13 @@ final class ProjectService
             ->orderByDesc('projects.id')
             ->paginate($data['paginate'] ?? config('app.paginate'));
 
-        $stats = $this->taskStats($projects->getCollection()->pluck('id')->all(), withBlocked: true);
+        $projectIds = $projects->getCollection()->pluck('id')->all();
+        $stats = $this->taskStats($projectIds, withBlocked: true);
+        $milestoneStats = $this->milestoneStats($projectIds);
         $user = auth('api')->user();
-        $projects->getCollection()->each(function (Project $project) use ($stats, $user) {
+        $projects->getCollection()->each(function (Project $project) use ($stats, $milestoneStats, $user) {
             $project->taskStats = $stats[$project->id] ?? $this->emptyStats(withBlocked: true);
+            $project->milestoneStats = $milestoneStats[$project->id];
             $project->abilities = ['manage' => $project->isManageableBy($user)];
         });
 
@@ -91,6 +94,7 @@ final class ProjectService
 
         $project->taskStats = $this->taskStats([$project->id], withBlocked: true)[$project->id] ?? $this->emptyStats(withBlocked: true);
         $project->memberStats = $this->memberTaskStats($project);
+        $project->milestoneStats = $this->milestoneStats([$project->id])[$project->id];
         $project->abilities = ['manage' => $project->isManageableBy(auth('api')->user())];
 
         return $project;
@@ -344,6 +348,31 @@ final class ProjectService
     }
 
     /**
+     * Milestone counts per project. Overdue means open with a past target date.
+     *
+     * @param  array<int, int>  $projectIds
+     * @return array<int, array{total: int, completed: int, overdue: int}>
+     */
+    public function milestoneStats(array $projectIds): array
+    {
+        $rows = $projectIds ? DB::table('project_milestones')
+            ->whereIn('project_id', $projectIds)
+            ->groupBy('project_id')
+            ->select('project_id')
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw('SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END) as completed')
+            ->selectRaw('SUM(CASE WHEN completed_at IS NULL AND due_date < ? THEN 1 ELSE 0 END) as overdue', [now()->toDateString()])
+            ->get()
+            ->keyBy('project_id') : collect();
+
+        return collect($projectIds)->mapWithKeys(fn (int $id) => [$id => [
+            'total' => (int) ($rows->get($id)->total ?? 0),
+            'completed' => (int) ($rows->get($id)->completed ?? 0),
+            'overdue' => (int) ($rows->get($id)->overdue ?? 0),
+        ]])->all();
+    }
+
+    /**
      * Open tasks waiting on at least one open task.
      *
      * @param  array<int, int>  $projectIds
@@ -486,7 +515,7 @@ final class ProjectService
     /**
      * @param  array<string, mixed>|null  $changes
      */
-    private function record(Project $project, string $event, ?array $changes = null, ?string $reason = null): void
+    public function record(Project $project, string $event, ?array $changes = null, ?string $reason = null): void
     {
         $project->activities()->create([
             'user_id' => auth('api')->id(),

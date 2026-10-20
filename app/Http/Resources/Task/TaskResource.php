@@ -40,6 +40,13 @@ class TaskResource extends JsonResource
                 'code' => $this->project->code,
                 'name' => $this->project->name,
             ] : null),
+            'milestone_id' => $this->milestone_id,
+            'milestone' => $this->whenLoaded('milestone', fn () => $this->milestone ? [
+                'id' => $this->milestone->id,
+                'name' => $this->milestone->name,
+                'due_date' => $this->milestone->due_date?->toDateString(),
+                'is_completed' => $this->milestone->isCompleted(),
+            ] : null),
             'assignee_id' => $this->assignee_id,
             'reviewer_id' => $this->reviewer_id,
             'task_status_id' => $this->task_status_id,

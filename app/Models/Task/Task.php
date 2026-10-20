@@ -8,6 +8,7 @@ use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\Project\Project;
+use App\Models\Project\ProjectMilestone;
 use App\Models\TimeTracking\TimeEntry;
 use App\Models\User;
 use App\Traits\TracksUserActions;
@@ -112,6 +113,7 @@ class Task extends Model
             'assignee_id' => 'integer',
             'reviewer_id' => 'integer',
             'project_id' => 'integer',
+            'milestone_id' => 'integer',
             'department_id' => 'integer',
             'team_id' => 'integer',
             'estimate_minutes' => 'integer',
@@ -169,6 +171,11 @@ class Task extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    public function milestone(): BelongsTo
+    {
+        return $this->belongsTo(ProjectMilestone::class, 'milestone_id');
     }
 
     public function reviewer(): BelongsTo
@@ -453,7 +460,7 @@ class Task extends Model
                 });
             }
 
-            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id', 'project_id'] as $column) {
+            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id', 'project_id', 'milestone_id'] as $column) {
                 if (! empty($data[$column])) {
                     $q->whereIn("tasks.{$column}", (array) $data[$column]);
                 }

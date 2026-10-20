@@ -46,6 +46,7 @@ class ProjectResource extends JsonResource
                 && ! $this->resource->isClosed() && $this->planned_end_date->lt(today())),
             'task_stats' => $this->when($this->resource->taskStats !== null, fn () => $this->resource->taskStats),
             'member_stats' => $this->when($this->resource->memberStats !== null, fn () => $this->resource->memberStats),
+            'milestone_stats' => $this->when($this->resource->milestoneStats !== null, fn () => $this->resource->milestoneStats),
             'archived_at' => $this->when(isset($this->company_id), $this->archived_at),
             'archivedBy' => $this->whenLoaded('archivedBy', fn () => $this->archivedBy ? new CreatedOrUpdatedByResource($this->archivedBy) : null),
             'lock_version' => $this->when(isset($this->lock_version), $this->lock_version),

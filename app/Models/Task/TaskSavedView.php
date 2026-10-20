@@ -25,7 +25,7 @@ class TaskSavedView extends Model
      * Task list filters a view may store.
      */
     public const FILTER_KEYS = [
-        'search_data', 'involvement', 'task_status_id', 'priority', 'tag', 'project_id', 'company_id', 'branch_id',
+        'search_data', 'involvement', 'task_status_id', 'priority', 'tag', 'project_id', 'milestone_id', 'company_id', 'branch_id',
         'department_id', 'team_id', 'unassigned', 'blocked', 'overdue', 'archived', 'sort_by', 'sort_direction',
     ];
 

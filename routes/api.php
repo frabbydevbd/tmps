@@ -15,6 +15,7 @@ use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Project\ProjectController;
+use App\Http\Controllers\v1\Project\ProjectMilestoneController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
@@ -91,11 +92,18 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
 
     Route::prefix('project')->group(function () {
         Route::get('active/projects', [ProjectController::class, 'getActiveProject'])->middleware('permission:task.access')->name('project.active');
+        Route::get('active/milestones', [ProjectMilestoneController::class, 'getActiveMilestone'])->middleware('permission:task.access')->name('project.milestone.active');
         Route::apiResource('project', ProjectController::class)->middleware('permission:project');
         Route::prefix('project/{project}')->group(function () {
             Route::post('restore', [ProjectController::class, 'restore'])->middleware('permission:project.destroy')->name('project.restore');
             Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
             Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
+            Route::get('milestones', [ProjectMilestoneController::class, 'index'])->middleware('permission:project.access')->name('project.milestone.index');
+            Route::middleware('permission:project.edit')->scopeBindings()->group(function () {
+                Route::post('milestones', [ProjectMilestoneController::class, 'store'])->name('project.milestone.store');
+                Route::put('milestones/{milestone}', [ProjectMilestoneController::class, 'update'])->name('project.milestone.update');
+                Route::delete('milestones/{milestone}', [ProjectMilestoneController::class, 'destroy'])->name('project.milestone.destroy');
+            });
         });
     });
 
