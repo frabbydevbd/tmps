@@ -1,5 +1,6 @@
 <script setup>
 import { useProjectStore } from "@/store/features/project/Project.js";
+import ProjectDeliverables from "@/views/pages/project/project/ProjectDeliverables.vue";
 import { daysUntil, shortDate } from "@/views/pages/project/project/projectDisplay.js";
 import { timeAgo } from "@/views/pages/task/task/taskDisplay.js";
 
@@ -177,6 +178,8 @@ watch(() => props.project.id, (id) => projectStore.fetchMilestones(id));
         </VMenu>
       </div>
     </VCard>
+
+    <ProjectDeliverables :project="props.project" :can-edit="props.canEdit" />
 
     <VDialog v-model="isDialogOpen" :width="$vuetify.display.smAndDown ? 'auto' : 520">
       <DialogCloseBtn @click="isDialogOpen = false" />

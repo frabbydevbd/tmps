@@ -83,6 +83,7 @@ export const useProjectStore = defineStore("ProjectStore", {
     activities: { data: [], meta: null },
     milestones: [],
     isMilestonesLoading: false,
+    deliverables: [],
     knownEmployees: [],
     isDialogVisible: false,
     isLoading: false,
@@ -180,6 +181,59 @@ export const useProjectStore = defineStore("ProjectStore", {
       const response = await request(`/project/project/${projectId}/milestones/${milestone.id}`, { method: "DELETE" });
       succesAlert(response.message);
       await this.afterMilestoneChange(projectId);
+    },
+
+    async fetchDeliverables(projectId) {
+      const { data } = await api.get(`/project/project/${projectId}/deliverables`);
+      this.deliverables = data.data;
+    },
+
+    async saveDeliverable(projectId, deliverable, body) {
+      const response = await request(
+        deliverable ? `/project/project/${projectId}/deliverables/${deliverable.id}` : `/project/project/${projectId}/deliverables`,
+        { method: deliverable ? "PUT" : "POST", body },
+      );
+      succesAlert(response.message);
+      await this.afterDeliverableChange(projectId);
+
+      return response.data;
+    },
+
+    /** Rejecting and reopening an accepted deliverable ask why. */
+    async moveDeliverable(projectId, deliverable, status) {
+      let body = { status };
+      if (status === "rejected" || deliverable.status.value === "accepted") {
+        const answer = await askReason(status === "rejected" ? "What needs to change?" : "Why reopen this deliverable?", true);
+        if (!answer) return;
+        body = { status, note: answer.reason };
+      }
+      const response = await request(`/project/project/${projectId}/deliverables/${deliverable.id}/status`, { method: "POST", body });
+      succesAlert(response.message);
+      await this.afterDeliverableChange(projectId);
+    },
+
+    async removeDeliverable(projectId, deliverable) {
+      const result = await Swal.fire({
+        title: `Remove “${deliverable.name}”?`,
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Remove</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+      });
+      if (!result.isConfirmed) return;
+      const response = await request(`/project/project/${projectId}/deliverables/${deliverable.id}`, { method: "DELETE" });
+      succesAlert(response.message);
+      await this.afterDeliverableChange(projectId);
+    },
+
+    async afterDeliverableChange(projectId) {
+      await this.fetchDeliverables(projectId);
+      if (this.project?.id === projectId) {
+        await this.fetchProject(projectId);
+        await this.fetchActivities(projectId);
+      }
     },
 
     async afterMilestoneChange(projectId) {

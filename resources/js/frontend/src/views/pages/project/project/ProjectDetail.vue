@@ -48,7 +48,7 @@ const tabs = computed(() => [
   { value: "board", title: "Board" },
   { value: "tasks", title: "Tasks" },
   { value: "timeline", title: "Timeline" },
-  { value: "milestones", title: "Milestones", count: project.value?.milestone_stats?.total },
+  { value: "milestones", title: "Plan", count: project.value?.milestone_stats?.total },
   ...(meetingPermission.value?.access ? [{ value: "meetings", title: "Meetings" }] : []),
   { value: "members", title: "Members", count: people.value.length },
   { value: "activity", title: "Activity", count: projectStore.activities.meta?.total },

@@ -66,6 +66,10 @@ const EVENTS = {
   milestone_completed: { label: "completed a milestone", icon: "tabler-flag-check", color: "success", kind: "milestones" },
   milestone_reopened: { label: "reopened a milestone", icon: "tabler-flag", color: "warning", kind: "milestones" },
   milestone_removed: { label: "removed a milestone", icon: "tabler-flag-minus", color: "secondary", kind: "milestones" },
+  deliverable_added: { label: "added a deliverable", icon: "tabler-package", color: "primary", kind: "milestones" },
+  deliverable_updated: { label: "changed a deliverable", icon: "tabler-package", color: "info", kind: "milestones" },
+  deliverable_status_changed: { label: "moved a deliverable", icon: "tabler-package-export", color: "primary", kind: "milestones" },
+  deliverable_removed: { label: "removed a deliverable", icon: "tabler-package-off", color: "secondary", kind: "milestones" },
 };
 
 export const ACTIVITY_KINDS = [
@@ -73,7 +77,7 @@ export const ACTIVITY_KINDS = [
   { value: "status", title: "Status" },
   { value: "changes", title: "Changes" },
   { value: "people", title: "People" },
-  { value: "milestones", title: "Milestones" },
+  { value: "milestones", title: "Plan" },
   { value: "archive", title: "Archive" },
 ];
 
@@ -89,6 +93,9 @@ const FIELD_LABELS = {
   status: "Status",
   employees: "People",
   milestone: "Milestone",
+  deliverable: "Deliverable",
+  owner_id: "Owner",
+  milestone_id: "Milestone",
   due_date: "Target date",
   tasks_unlinked: "Tasks unlinked",
 };
@@ -107,7 +114,7 @@ export const describeChanges = (changes) =>
   Object.entries(changes ?? {})
     .filter(([field]) => FIELD_LABELS[field])
     .map(([field, change]) =>
-      ["employees", "milestone"].includes(field)
-        ? `${field === "milestone" ? "Milestone: " : ""}${describeValue(field, change.to ?? change.from)}`
+      ["employees", "milestone", "deliverable"].includes(field)
+        ? `${field === "employees" ? "" : `${FIELD_LABELS[field]}: `}${describeValue(field, change.to ?? change.from)}`
         : `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`,
     );
