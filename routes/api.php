@@ -8,6 +8,7 @@ use App\Http\Controllers\v1\Configaration\GenderController;
 use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
 use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
 use App\Http\Controllers\v1\Meeting\MeetingController;
+use App\Http\Controllers\v1\MyWork\MyWorkController;
 use App\Http\Controllers\v1\Organization\BranchController;
 use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
@@ -149,6 +150,14 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::post('employee/{employee}/capacity', [EmployeeCapacityController::class, 'store'])->middleware('permission:workload.edit')->name('employee-capacity.store');
         Route::put('capacity/{capacity}', [EmployeeCapacityController::class, 'update'])->middleware('permission:workload.edit')->name('employee-capacity.update');
         Route::delete('capacity/{capacity}', [EmployeeCapacityController::class, 'destroy'])->middleware('permission:workload.edit')->name('employee-capacity.destroy');
+    });
+
+    Route::prefix('my-work')->middleware('permission:task.access')->group(function () {
+        Route::get('overview', [MyWorkController::class, 'overview'])->name('my-work.overview');
+        Route::get('tasks', [MyWorkController::class, 'tasks'])->name('my-work.tasks');
+        Route::get('timesheet', [MyWorkController::class, 'timesheet'])->name('my-work.timesheet');
+        Route::get('history', [MyWorkController::class, 'history'])->name('my-work.history');
+        Route::get('meetings', [MyWorkController::class, 'meetings'])->middleware('permission:meeting.access')->name('my-work.meetings');
     });
 
     Route::prefix('time-tracking')->group(function () {

@@ -27,6 +27,7 @@ declare module 'vue-router/auto-routes' {
     'login': RouteRecordInfo<'login', '/login', Record<never, never>, Record<never, never>>,
     'meeting-meeting': RouteRecordInfo<'meeting-meeting', '/meeting/meeting', Record<never, never>, Record<never, never>>,
     'meeting-meeting-id': RouteRecordInfo<'meeting-meeting-id', '/meeting/meeting/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
+    'my-work': RouteRecordInfo<'my-work', '/my-work', Record<never, never>, Record<never, never>>,
     'organization-branch': RouteRecordInfo<'organization-branch', '/organization/branch', Record<never, never>, Record<never, never>>,
     'organization-company': RouteRecordInfo<'organization-company', '/organization/company', Record<never, never>, Record<never, never>>,
     'organization-department': RouteRecordInfo<'organization-department', '/organization/department', Record<never, never>, Record<never, never>>,

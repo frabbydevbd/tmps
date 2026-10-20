@@ -8,6 +8,12 @@ export default [
     to: { name: "root" },
   },
   {
+    title: "My Work",
+    icon: { icon: "tabler-checkbox" },
+    to: { name: "my-work" },
+    permission: "task",
+  },
+  {
     heading: "Work Management",
     permission: ["project", "task", "meeting", "taskTemplate", "workload"],
   },
