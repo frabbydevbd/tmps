@@ -81,6 +81,8 @@ export const useProjectStore = defineStore("ProjectStore", {
     projects: {},
     project: null,
     activities: { data: [], meta: null },
+    milestones: [],
+    isMilestonesLoading: false,
     knownEmployees: [],
     isDialogVisible: false,
     isLoading: false,
@@ -135,6 +137,57 @@ export const useProjectStore = defineStore("ProjectStore", {
       if (!this.project) return;
       await this.fetchProject(this.project.id);
       await this.fetchActivities(this.project.id);
+    },
+
+    async fetchMilestones(projectId) {
+      this.isMilestonesLoading = true;
+      try {
+        const { data } = await api.get(`/project/project/${projectId}/milestones`);
+        this.milestones = data.data;
+      } finally {
+        this.isMilestonesLoading = false;
+      }
+    },
+
+    /** Add, change or remove a milestone, then refresh the counts that depend on it. */
+    async saveMilestone(projectId, milestone, body) {
+      const response = await request(
+        milestone ? `/project/project/${projectId}/milestones/${milestone.id}` : `/project/project/${projectId}/milestones`,
+        { method: milestone ? "PUT" : "POST", body },
+      );
+      succesAlert(response.message);
+      await this.afterMilestoneChange(projectId);
+
+      return response.data;
+    },
+
+    async removeMilestone(projectId, milestone) {
+      const linked = milestone.task_stats?.total ?? 0;
+      const result = await Swal.fire({
+        title: `Remove “${milestone.name}”?`,
+        text: linked
+          ? `Its ${linked} task${linked === 1 ? " stays" : "s stay"} in the project without a milestone.`
+          : "It has no tasks.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Remove</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+      });
+      if (!result.isConfirmed) return;
+
+      const response = await request(`/project/project/${projectId}/milestones/${milestone.id}`, { method: "DELETE" });
+      succesAlert(response.message);
+      await this.afterMilestoneChange(projectId);
+    },
+
+    async afterMilestoneChange(projectId) {
+      await this.fetchMilestones(projectId);
+      if (this.project?.id === projectId) {
+        await this.fetchProject(projectId);
+        await this.fetchActivities(projectId);
+      }
     },
 
     create() {

@@ -47,6 +47,13 @@ const effort = computed(() => effortSummary(props.task));
 
 const loadProjects = (searchText = "") => taskStore.fetchProjectOptions(searchText ?? "", props.task.project);
 const projectLabel = (project) => (project ? `${project.code} · ${project.name}` : "");
+const loadMilestones = () => taskStore.fetchMilestoneOptions(props.task.project_id, props.task.milestone);
+const milestoneItems = computed(() =>
+  taskStore.milestoneOptions.length && taskStore.milestoneOptions.every((item) => item.project_id === props.task.project_id)
+    ? taskStore.milestoneOptions
+    : [props.task.milestone].filter(Boolean),
+);
+const milestoneLabel = (milestone) => (milestone ? `${milestone.name}${milestone.due_date ? ` · ${formatDate(milestone.due_date)}` : ""}` : "");
 
 const unitLabel = (unit) =>
   [unit.department?.name, unit.team?.name, unit.branch?.name].filter(Boolean).join(" · ") || "Whole company";
@@ -90,6 +97,31 @@ watch(
         <span v-else-if="props.task.project">{{ projectLabel(props.task.project) }}</span>
         <span v-else class="text-disabled">No project</span>
       </div>
+
+      <template v-if="props.task.project_id">
+        <div class="details__label">Milestone</div>
+        <div>
+          <AppAutocomplete
+            v-if="props.editable"
+            :model-value="props.task.milestone_id"
+            :items="milestoneItems"
+            :item-title="milestoneLabel"
+            item-value="id"
+            placeholder="No milestone"
+            density="compact"
+            clearable
+            prepend-inner-icon="tabler-flag"
+            no-data-text="This project has no open milestones"
+            @update:focused="$event && loadMilestones()"
+            @update:model-value="($event ?? null) !== props.task.milestone_id && save({ milestone_id: $event ?? null })"
+          />
+          <span v-else-if="props.task.milestone" class="d-inline-flex align-center gap-1">
+            <VIcon icon="tabler-flag" size="16" :color="props.task.milestone.is_completed ? 'success' : undefined" />
+            {{ milestoneLabel(props.task.milestone) }}
+          </span>
+          <span v-else class="text-disabled">No milestone</span>
+        </div>
+      </template>
 
       <div class="details__label">Assignee</div>
       <div>

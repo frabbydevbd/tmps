@@ -11,6 +11,7 @@ const api = new ApiCrud({
   department_id: null,
   team_id: null,
   project_id: null,
+  milestone_id: null,
   unassigned: null,
   tree_roots: null,
   involvement: null,
@@ -175,6 +176,7 @@ export const useTaskStore = defineStore("TaskStore", {
     // Set while a project's task list is shown: new top-level tasks join that project.
     contextProjectId: null,
     projectOptions: [],
+    milestoneOptions: [],
     isQuickCreateOpen: false,
     quickCreateParent: null,
     draftTemplateName: null,
@@ -768,6 +770,19 @@ export const useTaskStore = defineStore("TaskStore", {
       const { data } = await api.get("/project/active/projects", { search_data: searchText });
       const options = data.data ?? [];
       this.projectOptions = current && !options.some((project) => project.id === current.id) ? [current, ...options] : options;
+    },
+
+    /** Open milestones of a project, keeping the task's current one listed. */
+    async fetchMilestoneOptions(projectId, current = null) {
+      if (!projectId) {
+        this.milestoneOptions = [];
+
+        return;
+      }
+      const { data } = await api.get("/project/active/milestones", { project_id: projectId });
+      const options = data.data ?? [];
+      this.milestoneOptions =
+        current && !options.some((milestone) => milestone.id === current.id) ? [{ ...current, project_id: projectId }, ...options] : options;
     },
 
     async fetchTemplateOptions(companyId) {

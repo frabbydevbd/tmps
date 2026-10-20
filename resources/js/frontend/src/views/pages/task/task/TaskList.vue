@@ -38,6 +38,7 @@ const props = defineProps({
 const { smAndDown, width: viewportWidth } = useDisplay();
 // Laptop widths: icon-only buttons keep the filters on one line.
 const isNarrow = computed(() => viewportWidth.value < 1400);
+const showMilestoneFacet = computed(() => hasMilestoneFilter.value && !isNarrow.value && !smAndDown.value);
 const route = useRoute();
 const router = useRouter();
 
@@ -50,8 +51,13 @@ const search = taskStore.search;
 // Set before the filter watcher exists so the first load is not repeated.
 if (props.projectId) {
   search.project_id = props.projectId;
+  search.milestone_id = route.query.milestone ? Number(route.query.milestone) : null;
   taskStore.contextProjectId = props.projectId;
+  taskStore.fetchMilestoneOptions(props.projectId);
 }
+const milestoneFacetItems = computed(() => taskStore.milestoneOptions.map((milestone) => ({ value: milestone.id, title: milestone.name })));
+// Inline on wide screens; below 1400px it moves into "More" so the bar stays on one line.
+const hasMilestoneFilter = computed(() => !!props.projectId && milestoneFacetItems.value.length > 0);
 // A locked layout is not saved, so the Tasks page keeps the user's own choice.
 const unlockedLayout = taskStore.layout;
 if (props.layoutLock) taskStore.layout = props.layoutLock;
@@ -83,6 +89,7 @@ const moreFilterCount = computed(() =>
   [
     search.company_id, search.branch_id, search.department_id, search.team_id, search.unassigned, search.blocked, search.archived,
     props.projectId ? null : search.project_id,
+    hasMilestoneFilter.value && !showMilestoneFacet.value ? search.milestone_id : null,
     search.tag,
     ...(smAndDown.value ? [search.involvement, search.task_status_id, search.priority] : []),
   ].filter((value) => value !== null && value !== undefined && value !== "").length,
@@ -291,6 +298,7 @@ watch(
     search.department_id,
     search.team_id,
     search.project_id,
+    search.milestone_id,
     search.category,
     search.overdue,
     search.due_from,
@@ -357,6 +365,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (!props.projectId) return;
   search.project_id = null;
+  search.milestone_id = null;
   taskStore.contextProjectId = null;
 });
 </script>
@@ -427,6 +436,7 @@ onBeforeUnmount(() => {
           <FacetMenu v-model="involvementFilter" label="Show" all-label="All tasks" :items="involvementItems" />
           <FacetMenu v-model="search.task_status_id" label="Status" all-label="Any" :items="statusFacetItems" />
           <FacetMenu v-model="search.priority" label="Priority" all-label="Any" :items="TASK_PRIORITIES" />
+          <FacetMenu v-if="showMilestoneFacet" v-model="search.milestone_id" label="Milestone" all-label="Any" :items="milestoneFacetItems" />
           </template>
 
           <VMenu v-model="isFilterMenuOpen" :close-on-content-click="false" location="bottom end">
@@ -467,6 +477,20 @@ onBeforeUnmount(() => {
                 class="mb-3"
                 @update:model-value="search.blocked = $event ? 1 : null"
               />
+              <template v-if="hasMilestoneFilter && !showMilestoneFacet">
+                <div class="text-caption text-medium-emphasis mb-1">MILESTONE</div>
+                <AppSelect
+                  v-model="search.milestone_id"
+                  density="compact"
+                  placeholder="Any milestone"
+                  clearable
+                  :items="milestoneFacetItems"
+                  item-title="title"
+                  item-value="value"
+                  prepend-inner-icon="tabler-flag"
+                  class="mb-4"
+                />
+              </template>
               <template v-if="!props.projectId">
                 <div class="text-caption text-medium-emphasis mb-1">PROJECT</div>
                 <AppAutocomplete
@@ -736,7 +760,7 @@ onBeforeUnmount(() => {
 }
 
 .filter-search {
-  flex: 1 1 14rem;
+  flex: 1 1 8rem;
   min-inline-size: 0;
 }
 

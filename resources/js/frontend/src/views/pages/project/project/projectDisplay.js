@@ -32,7 +32,8 @@ export const daysUntil = (value) => {
 /**
  * Project health from rules anyone can check, with the reasons that produced it:
  * - Off track: open and past its planned end.
- * - At risk: overdue or blocked tasks, or ending within 14 days with less than 70% done.
+ * - At risk: overdue or blocked tasks, an open milestone past its target date,
+ *   or ending within 14 days with less than 70% done.
  * - On track: none of the above.
  * Closed and archived projects have no health.
  */
@@ -50,6 +51,8 @@ export const projectHealth = (project) => {
   }
   if (stats.overdue) reasons.push(`${stats.overdue} overdue task${stats.overdue === 1 ? "" : "s"}`);
   if (stats.blocked) reasons.push(`${stats.blocked} blocked task${stats.blocked === 1 ? "" : "s"}`);
+  const lateMilestones = project.milestone_stats?.overdue ?? 0;
+  if (lateMilestones) reasons.push(`${lateMilestones} milestone${lateMilestones === 1 ? "" : "s"} past the target date`);
   if (days !== null && days >= 0 && days <= 14 && (stats.percent ?? 0) < 70) {
     reasons.push(`Ends in ${days} day${days === 1 ? "" : "s"} with ${stats.percent ?? 0}% done`);
   }
@@ -75,6 +78,11 @@ const EVENTS = {
   restored: { label: "restored the project", icon: "tabler-restore", color: "success", kind: "archive" },
   member_added: { label: "added members", icon: "tabler-user-plus", color: "info", kind: "people" },
   member_removed: { label: "removed members", icon: "tabler-user-minus", color: "warning", kind: "people" },
+  milestone_added: { label: "added a milestone", icon: "tabler-flag-plus", color: "primary", kind: "milestones" },
+  milestone_updated: { label: "changed a milestone", icon: "tabler-flag", color: "info", kind: "milestones" },
+  milestone_completed: { label: "completed a milestone", icon: "tabler-flag-check", color: "success", kind: "milestones" },
+  milestone_reopened: { label: "reopened a milestone", icon: "tabler-flag", color: "warning", kind: "milestones" },
+  milestone_removed: { label: "removed a milestone", icon: "tabler-flag-minus", color: "secondary", kind: "milestones" },
 };
 
 export const ACTIVITY_KINDS = [
@@ -82,6 +90,7 @@ export const ACTIVITY_KINDS = [
   { value: "status", title: "Status" },
   { value: "changes", title: "Changes" },
   { value: "people", title: "People" },
+  { value: "milestones", title: "Milestones" },
   { value: "archive", title: "Archive" },
 ];
 
@@ -96,6 +105,9 @@ const FIELD_LABELS = {
   planned_end_date: "Planned end",
   status: "Status",
   employees: "People",
+  milestone: "Milestone",
+  due_date: "Target date",
+  tasks_unlinked: "Tasks unlinked",
 };
 
 const describeValue = (field, value) => {
@@ -112,7 +124,7 @@ export const describeChanges = (changes) =>
   Object.entries(changes ?? {})
     .filter(([field]) => FIELD_LABELS[field])
     .map(([field, change]) =>
-      field === "employees"
-        ? describeValue(field, change.to ?? change.from)
+      ["employees", "milestone"].includes(field)
+        ? `${field === "milestone" ? "Milestone: " : ""}${describeValue(field, change.to ?? change.from)}`
         : `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`,
     );

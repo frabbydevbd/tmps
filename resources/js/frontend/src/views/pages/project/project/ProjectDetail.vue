@@ -7,6 +7,7 @@ import MeetingList from "@/views/pages/meeting/meeting/MeetingList.vue";
 import ProjectActivity from "@/views/pages/project/project/ProjectActivity.vue";
 import ProjectHealthPill from "@/views/pages/project/project/ProjectHealthPill.vue";
 import ProjectMembers from "@/views/pages/project/project/ProjectMembers.vue";
+import ProjectMilestones from "@/views/pages/project/project/ProjectMilestones.vue";
 import ProjectOverview from "@/views/pages/project/project/ProjectOverview.vue";
 import ProjectSettings from "@/views/pages/project/project/ProjectSettings.vue";
 import ProjectStatusPill from "@/views/pages/project/project/ProjectStatusPill.vue";
@@ -47,6 +48,7 @@ const tabs = computed(() => [
   { value: "board", title: "Board" },
   { value: "tasks", title: "Tasks" },
   { value: "timeline", title: "Timeline" },
+  { value: "milestones", title: "Milestones", count: project.value?.milestone_stats?.total },
   ...(meetingPermission.value?.access ? [{ value: "meetings", title: "Meetings" }] : []),
   { value: "members", title: "Members", count: people.value.length },
   { value: "activity", title: "Activity", count: projectStore.activities.meta?.total },
@@ -54,7 +56,8 @@ const tabs = computed(() => [
 ]);
 const tab = computed({
   get: () => (tabs.value.some((item) => item.value === route.query.tab) ? route.query.tab : "overview"),
-  set: (value) => router.replace({ query: { ...route.query, tab: value === "overview" ? undefined : value, task: undefined } }),
+  set: (value) =>
+    router.replace({ query: { ...route.query, tab: value === "overview" ? undefined : value, task: undefined, milestone: undefined } }),
 });
 const taskLayout = computed(() => TASK_TABS[tab.value] ?? null);
 
@@ -79,6 +82,10 @@ const progressColor = computed(() => {
 
   return stats.value.overdue ? "warning" : "primary";
 });
+
+// "Tasks" on a milestone opens the task list filtered to it.
+const openMilestoneTasks = (milestone) =>
+  router.replace({ query: { ...route.query, tab: "tasks", task: undefined, milestone: milestone.id } });
 
 const addTask = async () => {
   if (!taskLayout.value) tab.value = "tasks";
@@ -183,8 +190,9 @@ watch(() => props.projectId, load);
       </VAlert>
 
       <ProjectOverview v-if="tab === 'overview'" :project="project" :can-edit="canEdit" @go="tab = $event" />
-      <TaskList v-else-if="taskLayout" :key="project.id" :project-id="project.id" :layout-lock="taskLayout" />
+      <TaskList v-else-if="taskLayout" :key="`${project.id}-${route.query.milestone ?? ''}`" :project-id="project.id" :layout-lock="taskLayout" />
       <MeetingList v-else-if="tab === 'meetings'" :key="`meetings-${project.id}`" :project-id="project.id" />
+      <ProjectMilestones v-else-if="tab === 'milestones'" :project="project" :can-edit="canEdit" @open-tasks="openMilestoneTasks" />
       <ProjectMembers v-else-if="tab === 'members'" :project="project" :can-edit="canEdit" />
       <ProjectActivity v-else-if="tab === 'activity'" :project="project" />
       <ProjectSettings v-else-if="tab === 'settings'" :project="project" :can-edit="canEdit" />
