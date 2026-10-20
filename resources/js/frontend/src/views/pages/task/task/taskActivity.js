@@ -37,6 +37,7 @@ const EVENTS = {
   comment_deleted: { label: "deleted a comment", icon: "tabler-message-off", color: "secondary" },
   attachment_added: { label: "attached a file", icon: "tabler-paperclip", color: "primary" },
   attachment_removed: { label: "removed a file", icon: "tabler-file-off", color: "secondary" },
+  custom_field_changed: { label: "changed a field", icon: "tabler-forms", color: "info" },
 };
 export const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -87,8 +88,15 @@ const describeValue = (field, value) => {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 };
 
-export const describeChanges = (changes) =>
-  Object.entries(changes ?? {})
+export const describeChanges = (changes) => {
+  // Custom field changes carry the field's name with the values.
+  if (changes?.custom_field) {
+    const { name, from, to } = changes.custom_field;
+
+    return [`${name}: ${from ?? "none"} → ${to ?? "none"}`];
+  }
+
+  return Object.entries(changes ?? {})
     // A deleted comment's text is gone, so its entry has nothing to show.
     .filter(([field, change]) => FIELD_LABELS[field] && !(field === "comment" && !(change.to ?? change.from)?.name))
     .map(([field, change]) => {
@@ -98,3 +106,4 @@ export const describeChanges = (changes) =>
 
       return `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`;
     });
+};

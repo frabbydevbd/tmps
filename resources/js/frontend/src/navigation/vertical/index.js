@@ -99,7 +99,7 @@ export default [
   },
   {
     heading: "Settings",
-    permission: ["role", "gender", "taskStatus", "integration"],
+    permission: ["role", "gender", "taskStatus", "taskCustomField", "integration"],
   },
   {
     title: "Settings",
@@ -119,6 +119,11 @@ export default [
         title: "Task Statuses",
         to: { name: "task-task-status" },
         permission: "taskStatus",
+      },
+      {
+        title: "Task Fields",
+        to: { name: "task-task-custom-field" },
+        permission: "taskCustomField",
       },
       {
         title: "Integrations",

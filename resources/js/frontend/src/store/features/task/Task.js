@@ -772,6 +772,25 @@ export const useTaskStore = defineStore("TaskStore", {
       this.projectOptions = current && !options.some((project) => project.id === current.id) ? [current, ...options] : options;
     },
 
+    /** Set or clear one custom field value and show the saved state. */
+    async saveCustomField(task, fieldId, value) {
+      try {
+        const response = await $api(`/task/task/${task.id}/custom-fields`, {
+          method: "PUT",
+          body: { values: { [fieldId]: value } },
+        });
+        if (this.task?.id === task.id) {
+          this.task.custom_fields = response.data;
+          this.fetchActivities(task.id);
+        }
+
+        return response.data;
+      } catch (error) {
+        errorAlert(Object.values(error.data?.errors ?? {})[0]?.[0] ?? error.data?.message ?? "Could not save the field.");
+        throw error;
+      }
+    },
+
     /** Open milestones of a project, keeping the task's current one listed. */
     async fetchMilestoneOptions(projectId, current = null) {
       if (!projectId) {

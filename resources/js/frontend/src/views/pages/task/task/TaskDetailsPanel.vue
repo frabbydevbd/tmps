@@ -45,6 +45,25 @@ const savePoints = (points, resolve, reject) => {
 
 const effort = computed(() => effortSummary(props.task));
 
+// Admin-defined fields. Inactive ones show only while they still hold a value.
+const saveCustomField = (field, value) => taskStore.saveCustomField(props.task, field.id, value).catch(() => {});
+const saveCustomText = (field) => (value, resolve, reject) => {
+  if (field.type === "number" && value !== null && !Number.isFinite(Number(value))) {
+    errorAlert(`${field.name} must be a number.`);
+    reject();
+
+    return;
+  }
+  taskStore.saveCustomField(props.task, field.id, value).then(resolve, reject);
+};
+const customDisplay = (field) => {
+  if (field.value === null || field.value === undefined) return null;
+  if (field.type === "checkbox") return field.value ? "Yes" : "No";
+  if (field.type === "date") return formatDate(field.value);
+
+  return String(field.value);
+};
+
 const loadProjects = (searchText = "") => taskStore.fetchProjectOptions(searchText ?? "", props.task.project);
 const projectLabel = (project) => (project ? `${project.code} · ${project.name}` : "");
 const loadMilestones = () => taskStore.fetchMilestoneOptions(props.task.project_id, props.task.milestone);
@@ -305,6 +324,64 @@ watch(
           {{ tag.name }}
         </VChip>
       </div>
+
+      <template v-for="field in props.task.custom_fields ?? []" :key="`cf-${field.id}`">
+        <div class="details__label text-truncate" :title="field.name">{{ field.name }}</div>
+        <div>
+          <template v-if="props.editable && field.is_active">
+            <AppSelect
+              v-if="field.type === 'select'"
+              :model-value="field.value"
+              :items="field.options"
+              density="compact"
+              placeholder="None"
+              clearable
+              @update:model-value="($event ?? null) !== field.value && saveCustomField(field, $event ?? null)"
+            />
+            <AppDateTimePicker
+              v-else-if="field.type === 'date'"
+              :model-value="field.value"
+              density="compact"
+              placeholder="None"
+              clearable
+              :config="{ dateFormat: 'Y-m-d' }"
+              @update:model-value="($event || null) !== field.value && saveCustomField(field, $event || null)"
+            />
+            <VCheckbox
+              v-else-if="field.type === 'checkbox'"
+              :model-value="!!field.value"
+              density="compact"
+              hide-details
+              :label="field.value ? 'Yes' : 'No'"
+              @update:model-value="saveCustomField(field, $event)"
+            />
+            <InlineEditText
+              v-else
+              :model-value="field.value"
+              :editable="true"
+              :type="field.type === 'number' ? 'number' : 'text'"
+              :placeholder="field.type === 'number' ? 'Add a number' : 'Add a value'"
+              @save="saveCustomText(field)"
+            >
+              <template #default="{ value }">
+                <span v-if="value !== null && value !== undefined && value !== ''" :class="{ 'font-mono': field.type === 'number' }">{{ value }}</span>
+                <span v-else class="text-disabled">Add a value</span>
+              </template>
+            </InlineEditText>
+          </template>
+          <div v-else-if="props.editable && !field.is_active" class="d-flex align-center gap-1">
+            <span>{{ customDisplay(field) }}</span>
+            <VBtn icon variant="text" size="x-small" aria-label="Clear value" @click="saveCustomField(field, null)">
+              <VIcon icon="tabler-x" size="14" />
+              <VTooltip activator="parent">This field is no longer used. Clear it?</VTooltip>
+            </VBtn>
+          </div>
+          <span v-else-if="customDisplay(field) !== null" :class="{ 'font-mono': field.type === 'number' }">{{ customDisplay(field) }}</span>
+          <span v-else class="text-disabled">None</span>
+          <div v-if="!field.is_active" class="text-caption text-disabled">No longer used</div>
+          <div v-else-if="field.help_text && props.editable" class="text-caption text-disabled">{{ field.help_text }}</div>
+        </div>
+      </template>
 
       <template v-if="!props.compact">
       <div class="details__label">Organization</div>

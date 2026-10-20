@@ -77,6 +77,12 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      taskCustomField: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
       workload: {
         access: false,
         edit: false,
@@ -180,6 +186,12 @@ export const usePermissionStore = defineStore({
             delete: false,
           },
           taskTemplate: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          taskCustomField: {
             access: false,
             create: false,
             edit: false,
@@ -294,6 +306,10 @@ export const usePermissionStore = defineStore({
             permissions.taskTemplate.edit = true;
           if (permission.slug === "task-template.destroy")
             permissions.taskTemplate.delete = true;
+          if (permission.slug === "task-custom-field.access") permissions.taskCustomField.access = true;
+          if (permission.slug === "task-custom-field.create") permissions.taskCustomField.create = true;
+          if (permission.slug === "task-custom-field.edit") permissions.taskCustomField.edit = true;
+          if (permission.slug === "task-custom-field.destroy") permissions.taskCustomField.delete = true;
           if (permission.slug === "workload.access") permissions.workload.access = true;
           if (permission.slug === "workload.edit") permissions.workload.edit = true;
           if (permission.slug === "time-entry.access") permissions.timeEntry.access = true;
