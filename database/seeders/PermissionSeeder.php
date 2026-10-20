@@ -305,6 +305,40 @@ class PermissionSeeder extends Seeder
             'slug' => 'task.destroy',
         ]);
 
+        $projectManage = PermissionGroup::updateOrCreate([
+            'name' => 'Project Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Access All Project',
+            'slug' => 'all.project.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Access Project',
+            'slug' => 'project.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Create Project',
+            'slug' => 'project.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Edit Project',
+            'slug' => 'project.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectManage->id,
+            'name' => 'Archive Project',
+            'slug' => 'project.destroy',
+        ]);
+
         $taskStatusManage = PermissionGroup::updateOrCreate([
             'name' => 'Task Status Management',
         ]);
@@ -359,6 +393,100 @@ class PermissionSeeder extends Seeder
             'permission_group_id' => $taskTemplateManage->id,
             'name' => 'Destroy Task Template',
             'slug' => 'task-template.destroy',
+        ]);
+
+        $workloadManage = PermissionGroup::updateOrCreate([
+            'name' => 'Workload Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $workloadManage->id,
+            'name' => 'Access Team Workload',
+            'slug' => 'workload.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $workloadManage->id,
+            'name' => 'Manage Capacity',
+            'slug' => 'workload.edit',
+        ]);
+
+        $timeTracking = PermissionGroup::updateOrCreate([
+            'name' => 'Time Tracking',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Access Own Time Entries',
+            'slug' => 'time-entry.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Log Time',
+            'slug' => 'time-entry.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Edit Own Time Entries',
+            'slug' => 'time-entry.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $timeTracking->id,
+            'name' => 'Delete Own Time Entries',
+            'slug' => 'time-entry.destroy',
+        ]);
+
+        $meetingManage = PermissionGroup::updateOrCreate([
+            'name' => 'Meeting Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Access All Meetings',
+            'slug' => 'all.meeting.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Access Meeting',
+            'slug' => 'meeting.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Schedule Meeting',
+            'slug' => 'meeting.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Edit Meeting',
+            'slug' => 'meeting.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $meetingManage->id,
+            'name' => 'Cancel Meeting',
+            'slug' => 'meeting.destroy',
+        ]);
+
+        $integrationManage = PermissionGroup::updateOrCreate([
+            'name' => 'Integration Settings',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $integrationManage->id,
+            'name' => 'View Integration Settings',
+            'slug' => 'integration.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $integrationManage->id,
+            'name' => 'Edit and Test Integration Credentials',
+            'slug' => 'integration.edit',
         ]);
     }
 }

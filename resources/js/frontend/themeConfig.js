@@ -50,15 +50,15 @@ export const { themeConfig, layoutConfig } = defineThemeConfig({
       ],
     },
     theme: "system",
-    skin: Skins.Default,
+    skin: Skins.Bordered,
     iconRenderer: VIcon,
   },
   isContentWidthBoxed: false,
   navbar: {
     type: NavbarType.Sticky,
-    navbarBlur: true,
+    navbarBlur: false,
   },
-  footer: { type: FooterType.Static },
+  footer: { type: FooterType.Hidden },
   verticalNav: {
     isVerticalNavCollapsed: false,
     defaultNavItemIconProps: { icon: "tabler-circle" },

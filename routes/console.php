@@ -11,3 +11,8 @@ Artisan::command('inspire', function () {
 // Hourly so each series' midnight is picked up in its own timezone; the
 // command is idempotent, so overlapping or repeated runs are harmless.
 Schedule::command('tasks:generate-recurring')->hourly()->withoutOverlapping();
+
+// Meetings: keep open-ended series generated ahead, and remind people before
+// a meeting starts. Both commands are idempotent.
+Schedule::command('meetings:extend-series')->daily()->withoutOverlapping();
+Schedule::command('meetings:send-reminders')->everyFiveMinutes()->withoutOverlapping();

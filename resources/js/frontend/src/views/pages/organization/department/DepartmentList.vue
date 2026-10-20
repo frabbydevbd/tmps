@@ -94,10 +94,11 @@ watch(
         </v-row>
       </v-card-text>
     </v-card>
+    <PageHeader title="Departments" subtitle="Departments and the superiors who oversee their work.">
+      <VBtn v-if="departmentPermission?.create" density="compact" prepend-icon="tabler-plus" @click="dialog(true)">New department</VBtn>
+    </PageHeader>
     <v-card>
-      <VCardText class="d-flex flex-wrap py-4 gap-4">
-        <v-card-title class="pl-0">Department List</v-card-title>
-        <VSpacer />
+      <VCardText class="filter-bar d-flex flex-wrap gap-2">
         <div class="app-user-search-filter d-flex align-center flex-wrap gap-2">
           <div style="inline-size: 17.5rem">
             <AppTextField
@@ -128,9 +129,6 @@ watch(
             ]"
             style="inline-size: 6.25rem"
           />
-          <VBtn v-if="departmentPermission?.create" @click="dialog(true)">
-            Create
-          </VBtn>
         </div>
       </VCardText>
       <div class="w-full text-center mb-2" v-if="departmentStore.isLoading">

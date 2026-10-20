@@ -7,6 +7,8 @@ use App\Models\Organization\Branch;
 use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
+use App\Models\Project\Project;
+use App\Models\TimeTracking\TimeEntry;
 use App\Models\User;
 use App\Traits\TracksUserActions;
 use Illuminate\Database\Eloquent\Builder;
@@ -47,7 +49,24 @@ class Task extends Model
      */
     public const MAX_DEPTH = 5;
 
-    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'start_date', 'due_date', 'created_at', 'updated_at'];
+    public const MAX_STORY_POINTS = 100;
+
+    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'story_points', 'start_date', 'due_date', 'created_at', 'updated_at'];
+
+    /**
+     * List groupings and the column each one groups by.
+     */
+    public const GROUPABLE_COLUMNS = [
+        'status' => 'task_status_id',
+        'priority' => 'priority',
+        'assignee' => 'assignee_id',
+        'project' => 'project_id',
+    ];
+
+    /**
+     * Most tasks one timeline request returns.
+     */
+    public const TIMELINE_LIMIT = 500;
 
     protected $guarded = ['id'];
 
@@ -92,9 +111,11 @@ class Task extends Model
             'created_by' => 'integer',
             'assignee_id' => 'integer',
             'reviewer_id' => 'integer',
+            'project_id' => 'integer',
             'department_id' => 'integer',
             'team_id' => 'integer',
             'estimate_minutes' => 'integer',
+            'story_points' => 'integer',
             'lock_version' => 'integer',
             'start_date' => 'date',
             'due_date' => 'date',
@@ -143,6 +164,11 @@ class Task extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(Employee::class, 'assignee_id')->withoutGlobalScopes(['company', 'branch']);
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 
     public function reviewer(): BelongsTo
@@ -215,6 +241,14 @@ class Task extends Model
     public function orgUnits(): HasMany
     {
         return $this->hasMany(TaskOrgUnit::class);
+    }
+
+    /**
+     * Time logged against this task by anyone.
+     */
+    public function timeEntries(): HasMany
+    {
+        return $this->hasMany(TimeEntry::class);
     }
 
     public function activities(): HasMany
@@ -419,7 +453,7 @@ class Task extends Model
                 });
             }
 
-            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id'] as $column) {
+            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id', 'project_id'] as $column) {
                 if (! empty($data[$column])) {
                     $q->whereIn("tasks.{$column}", (array) $data[$column]);
                 }

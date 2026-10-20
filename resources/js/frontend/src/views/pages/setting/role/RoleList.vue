@@ -41,10 +41,12 @@ watch(
 </script>
 
 <template>
+  <div>
+  <PageHeader title="Roles" subtitle="Roles decide which modules and actions each user can reach.">
+    <RoleForm v-if="rolePermission?.create"></RoleForm>
+  </PageHeader>
   <v-card class="pb-4">
-    <VCardText class="d-flex flex-wrap py-4 gap-4">
-      <v-card-title class="pl-0">Role List</v-card-title>
-      <VSpacer />
+    <VCardText class="filter-bar d-flex flex-wrap gap-2">
       <div class="app-user-search-filter d-flex align-center flex-wrap gap-4">
         <div style="inline-size: 12rem">
           <v-text-field
@@ -80,7 +82,6 @@ watch(
           style="inline-size: 6.25rem"
         />
       </div>
-      <RoleForm v-if="rolePermission?.create"></RoleForm>
     </VCardText>
 
     <VTable class="text-no-wrap">
@@ -167,4 +168,5 @@ watch(
       :totalItems="roles.meta.total"
     />
   </v-card>
+  </div>
 </template>

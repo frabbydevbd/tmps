@@ -8,6 +8,7 @@ use App\Models\Organization\Branch;
 use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
+use App\Models\Project\Project;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\Task\TaskTag;
@@ -33,7 +34,7 @@ final class TaskService
      */
     private const TRACKED_FIELDS = [
         'title', 'description', 'acceptance_criteria', 'priority', 'start_date', 'due_date',
-        'estimate_minutes', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'reviewer_id',
+        'estimate_minutes', 'story_points', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id',
     ];
 
     public function __construct(
@@ -46,25 +47,190 @@ final class TaskService
         $sortBy = in_array($data['sort_by'] ?? null, Task::SORTABLE_COLUMNS, true) ? $data['sort_by'] : 'id';
         $sortDirection = ($data['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        $tasks = Task::with([
+        $query = Task::with([
             ...$this->listRelations(),
             'orgUnits' => fn ($query) => $query->with(['company:id,name', 'branch:id,name', 'department:id,name', 'team:id,name'])
                 ->orderByRaw("CASE source WHEN 'assignee' THEN 0 WHEN 'member' THEN 1 ELSE 2 END")->orderBy('id'),
         ])
             ->withCount($this->progressCounts())
+            ->withSum('timeEntries as logged_minutes', 'minutes')
             ->accessible()
-            ->dataFilter($data)
+            ->dataFilter($data);
+
+        // Grouped lists sort by the group first so each group stays together across pages.
+        $this->orderByGroup($query, $data['group_by'] ?? null);
+
+        $tasks = $query
             ->orderBy("tasks.{$sortBy}", $sortDirection)
             ->orderByDesc('tasks.id')
             ->paginate($data['paginate'] ?? config('app.paginate'));
 
-        // Lets the list offer inline edits only where the server would accept them.
+        $this->addListAbilities($tasks->getCollection());
+
+        return $tasks;
+    }
+
+    /**
+     * How many filtered tasks fall in each group, keyed by the group value
+     * ('none' for tasks without one). Null when the list is not grouped.
+     *
+     * @return array<string, int>|null
+     */
+    public function getTaskGroupCounts(array $data): ?array
+    {
+        $column = Task::GROUPABLE_COLUMNS[$data['group_by'] ?? ''] ?? null;
+        if (! $column) {
+            return null;
+        }
+
+        return Task::accessible()->dataFilter($data)->toBase()
+            ->selectRaw("tasks.{$column} as group_key, count(*) as total")
+            ->groupBy("tasks.{$column}")
+            ->get()
+            ->mapWithKeys(fn ($row) => [(string) ($row->group_key ?? 'none') => (int) $row->total])
+            ->all();
+    }
+
+    /**
+     * Kanban columns: every active status (plus inactive ones that still hold
+     * matching tasks) with its task count and first tasks. Passing
+     * column_status_id with an offset loads more cards for that column only.
+     *
+     * @return array{columns: array<int, array{status: TaskStatus, total: int, tasks: Collection}>, transitions: array<int, array<int, int>>}
+     */
+    public function getTaskBoard(array $data): array
+    {
+        $perColumn = (int) ($data['per_column'] ?? 20);
+        $offset = (int) ($data['offset'] ?? 0);
+        $statusFilter = array_map('intval', (array) ($data['task_status_id'] ?? []));
+        $filters = array_diff_key($data, array_flip(['task_status_id', 'tree_roots', 'group_by', 'page', 'paginate']));
+
+        $totals = Task::accessible()->dataFilter($filters)->toBase()
+            ->selectRaw('tasks.task_status_id, count(*) as total')
+            ->groupBy('tasks.task_status_id')
+            ->pluck('total', 'task_status_id');
+
+        $statuses = TaskStatus::with('nextStatuses:id')->orderBy('display_order')->orderBy('id')->get()
+            ->filter(fn (TaskStatus $status) => $status->is_active || ($totals[$status->id] ?? 0) > 0)
+            ->filter(fn (TaskStatus $status) => ! $statusFilter || in_array($status->id, $statusFilter, true))
+            ->when(! empty($data['column_status_id']), fn (Collection $statuses) => $statuses
+                ->where('id', (int) $data['column_status_id']))
+            ->values();
+
+        $columns = $statuses->map(function (TaskStatus $status) use ($filters, $totals, $perColumn, $offset) {
+            $tasks = Task::with($this->listRelations())
+                ->withCount($this->progressCounts())
+                ->withSum('timeEntries as logged_minutes', 'minutes')
+                ->accessible()
+                ->dataFilter($filters)
+                ->where('tasks.task_status_id', $status->id)
+                ->orderByDesc('tasks.priority')
+                ->orderByRaw('tasks.due_date IS NULL')
+                ->orderBy('tasks.due_date')
+                ->orderByDesc('tasks.id')
+                ->offset($offset)
+                ->limit($perColumn)
+                ->get();
+            $this->addListAbilities($tasks);
+
+            return ['status' => $status, 'total' => (int) ($totals[$status->id] ?? 0), 'tasks' => $tasks];
+        });
+
+        $activeStatuses = TaskStatus::where('is_active', true)->get(['id', 'is_active']);
+        $transitions = $statuses->mapWithKeys(fn (TaskStatus $status) => [
+            $status->id => $activeStatuses->filter(fn (TaskStatus $target) => $status->canTransitionTo($target))->pluck('id')->values()->all(),
+        ])->all();
+
+        return ['columns' => $columns->all(), 'transitions' => $transitions];
+    }
+
+    /**
+     * Tasks whose start-to-due span overlaps the window. A task with only one
+     * date is treated as a single day. Dependencies are limited to the tasks
+     * returned, so the timeline never reveals tasks the user cannot see.
+     *
+     * @return array{tasks: Collection, dependencies: Collection, undated_count: int, truncated: bool}
+     */
+    public function getTaskTimeline(array $data): array
+    {
+        $limit = Task::TIMELINE_LIMIT;
+        $filters = array_diff_key($data, array_flip(['tree_roots', 'group_by', 'page', 'paginate', 'from', 'to']));
+
+        $tasks = Task::with([
+            'status:id,name,category,color',
+            'assignee:id,name,code,image',
+            'project:id,code,name',
+            'parent' => fn ($query) => $query->accessible()->select('id', 'code', 'title'),
+        ])
+            ->withCount(['blockedBy as open_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()->open()])
+            ->accessible()
+            ->dataFilter($filters)
+            ->where(fn (Builder $q) => $q->whereNotNull('tasks.start_date')->orWhereNotNull('tasks.due_date'))
+            ->whereRaw('COALESCE(tasks.start_date, tasks.due_date) <= ?', [$data['to']])
+            ->whereRaw('COALESCE(tasks.due_date, tasks.start_date) >= ?', [$data['from']])
+            ->orderByRaw('tasks.project_id IS NULL')
+            ->orderBy('tasks.project_id')
+            ->orderByRaw('COALESCE(tasks.start_date, tasks.due_date)')
+            ->orderBy('tasks.id')
+            ->limit($limit + 1)
+            ->get();
+
+        $truncated = $tasks->count() > $limit;
+        $tasks = $tasks->take($limit)->values();
+        $this->addListAbilities($tasks);
+        $ids = $tasks->pluck('id');
+
+        $dependencies = DB::table('task_dependencies')
+            ->whereIn('task_id', $ids)
+            ->whereIn('depends_on_id', $ids)
+            ->get(['task_id', 'depends_on_id']);
+
+        $undatedCount = Task::accessible()->dataFilter($filters)
+            ->whereNull('tasks.start_date')
+            ->whereNull('tasks.due_date')
+            ->count();
+
+        return [
+            'tasks' => $tasks,
+            'dependencies' => $dependencies,
+            'undated_count' => $undatedCount,
+            'truncated' => $truncated,
+        ];
+    }
+
+    /**
+     * Put the rows of each group together: statuses in workflow order, higher
+     * priorities first, and tasks without an assignee or project last.
+     */
+    private function orderByGroup(Builder $query, ?string $groupBy): void
+    {
+        match ($groupBy) {
+            'status' => $query->orderBy(
+                TaskStatus::select('display_order')->whereColumn('task_statuses.id', 'tasks.task_status_id'),
+            )->orderBy('tasks.task_status_id'),
+            'priority' => $query->orderByDesc('tasks.priority'),
+            'assignee' => $query->orderByRaw('tasks.assignee_id IS NULL')
+                ->orderBy(Employee::select('name')->whereColumn('employees.id', 'tasks.assignee_id'))
+                ->orderBy('tasks.assignee_id'),
+            'project' => $query->orderByRaw('tasks.project_id IS NULL')
+                ->orderBy(Project::select('name')->whereColumn('projects.id', 'tasks.project_id'))
+                ->orderBy('tasks.project_id'),
+            default => null,
+        };
+    }
+
+    /**
+     * Lets list views offer inline edits and drags only where the server
+     * would accept them.
+     */
+    private function addListAbilities(Collection $tasks): void
+    {
         $user = auth('api')->user();
-        $memberTaskIds = $user->employee_id
+        $memberTaskIds = $user->employee_id && $tasks->isNotEmpty()
             ? DB::table('task_members')->where('employee_id', $user->employee_id)
-                ->whereIn('task_id', $tasks->getCollection()->pluck('id'))->pluck('task_id')->all()
+                ->whereIn('task_id', $tasks->pluck('id'))->pluck('task_id')->all()
             : [];
-        $tasks->getCollection()->each(function (Task $task) use ($user, $memberTaskIds) {
+        $tasks->each(function (Task $task) use ($user, $memberTaskIds) {
             $manage = $task->isManageableBy($user);
             $task->abilities = [
                 'manage' => $manage,
@@ -72,8 +238,6 @@ final class TaskService
                 'following' => null,
             ];
         });
-
-        return $tasks;
     }
 
     /**
@@ -128,6 +292,11 @@ final class TaskService
 
             $parent = isset($data['parent_id']) ? $this->resolveParent($data['parent_id']) : null;
             $data['company_id'] = $this->resolveHomeCompany($data, $parent, $user);
+            if (! empty($data['project_id'])) {
+                $this->assertProjectAcceptsTasks($data['project_id']);
+            } elseif ($parent?->project_id) {
+                $data['project_id'] = $parent->project_id;
+            }
             $data['priority'] ??= Task::PRIORITY_MEDIUM;
             $depth = $parent ? $this->depthOf($parent) + 1 : 1;
             if ($depth + ($subtasks ? 1 : 0) > Task::MAX_DEPTH) {
@@ -158,6 +327,7 @@ final class TaskService
                     $child = $this->createTaskRecord([
                         'company_id' => $task->company_id,
                         'parent_id' => $task->id,
+                        'project_id' => $task->project_id,
                         'title' => $subtask['title'],
                         'priority' => $subtask['priority'] ?? $task->priority,
                         'estimate_minutes' => $subtask['estimate_minutes'] ?? null,
@@ -337,10 +507,12 @@ final class TaskService
             'acceptance_criteria' => $original->acceptance_criteria,
             'priority' => $original->priority,
             'estimate_minutes' => $original->estimate_minutes,
+            'story_points' => $original->story_points,
             'start_date' => ! empty($options['include_dates']) ? $original->start_date : null,
             'due_date' => ! empty($options['include_dates']) ? $original->due_date : null,
             'assignee_id' => $assigneeId,
             'reviewer_id' => $reviewerId,
+            'project_id' => $original->project?->acceptsTasks() ? $original->project_id : null,
             'task_status_id' => $statusId,
             'origin_type' => Task::ORIGIN_DUPLICATE,
             'origin_id' => $original->id,
@@ -389,7 +561,8 @@ final class TaskService
             'children' => fn ($query) => $query->accessible()
                 ->with(['status:id,name,category,color', 'assignee:id,name,code,image'])
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
-        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()]);
+        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()])
+            ->loadSum('timeEntries as logged_minutes', 'minutes');
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
         $task->latestReview = $task->activities()->with('user:id,name,image,email')
@@ -458,6 +631,10 @@ final class TaskService
 
             if (array_key_exists('parent_id', $fields) && $fields['parent_id'] !== $locked->parent_id) {
                 $this->assertValidParent($locked, $fields['parent_id']);
+            }
+
+            if (! empty($fields['project_id']) && $fields['project_id'] !== $locked->project_id) {
+                $this->assertProjectAcceptsTasks($fields['project_id']);
             }
 
             $task->fill($fields);
@@ -838,7 +1015,7 @@ final class TaskService
      */
     private function normalizeIds(array $data): array
     {
-        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'assignee_id', 'reviewer_id', 'template_id'] as $field) {
+        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id', 'template_id'] as $field) {
             if (array_key_exists($field, $data)) {
                 $data[$field] = $data[$field] === null ? null : (int) $data[$field];
             }
@@ -875,6 +1052,21 @@ final class TaskService
         $assignable = $this->assignableEmployeeQuery()->whereIn('id', $employeeIds)->count();
         if ($assignable !== count($employeeIds)) {
             throw new ApiException('One or more selected employees are inactive or outside your access.', 422);
+        }
+    }
+
+    /**
+     * A task can join a project the user can see that is still open.
+     */
+    private function assertProjectAcceptsTasks(int $projectId): void
+    {
+        $project = Project::accessible()->find($projectId);
+        if (! $project) {
+            throw ValidationException::withMessages(['project_id' => 'The selected project was not found.']);
+        }
+
+        if (! $project->acceptsTasks()) {
+            throw ValidationException::withMessages(['project_id' => 'This project is archived or closed and cannot take new tasks.']);
         }
     }
 
@@ -1026,6 +1218,7 @@ final class TaskService
             'department_id' => Department::class,
             'team_id' => Team::class,
             'parent_id' => Task::class,
+            'project_id' => Project::class,
             default => null,
         };
 
@@ -1035,7 +1228,10 @@ final class TaskService
 
         $record = $model::withoutGlobalScopes()->find($value);
 
-        return ['id' => (int) $value, 'name' => $model === Task::class ? $record?->code : $record?->name];
+        return ['id' => (int) $value, 'name' => match ($model) {
+            Task::class, Project::class => $record?->code,
+            default => $record?->name,
+        }];
     }
 
     /**
@@ -1141,6 +1337,7 @@ final class TaskService
             'assignee:id,name,code,image',
             'tags:id,name,color',
             'parent' => fn ($query) => $query->accessible()->select('id', 'code', 'title'),
+            'project:id,code,name',
             'createdBy:id,name,image,email',
             'updatedBy:id,name,image,email',
         ];

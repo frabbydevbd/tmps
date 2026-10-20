@@ -10,6 +10,7 @@ const api = new ApiCrud({
   branch_id: null,
   department_id: null,
   team_id: null,
+  project_id: null,
   unassigned: null,
   tree_roots: null,
   involvement: null,
@@ -26,7 +27,52 @@ const api = new ApiCrud({
   root_only: null,
   sort_by: null,
   sort_direction: null,
+  group_by: null,
 });
+
+export const TASK_LAYOUTS = [
+  { value: "list", title: "List", icon: "tabler-list-details" },
+  { value: "board", title: "Board", icon: "tabler-layout-kanban" },
+  { value: "timeline", title: "Timeline", icon: "tabler-timeline" },
+];
+
+export const TASK_GROUPINGS = [
+  { value: null, title: "No grouping" },
+  { value: "status", title: "Status" },
+  { value: "priority", title: "Priority" },
+  { value: "assignee", title: "Assignee" },
+  { value: "project", title: "Project" },
+];
+
+// Search keys that are paging or layout plumbing rather than filters.
+const NON_FILTER_KEYS = ["page", "paginate", "tree_roots", "group_by", "root_only"];
+
+const LAYOUT_STORAGE_KEY = "task.layout";
+const storedLayout = () => {
+  try {
+    const value = localStorage.getItem(LAYOUT_STORAGE_KEY);
+
+    return TASK_LAYOUTS.some((layout) => layout.value === value) ? value : "list";
+  } catch {
+    return "list";
+  }
+};
+
+const toIsoDate = (date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** Monday of the week containing the date. */
+const startOfWeek = (date) => {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+
+  return start;
+};
+
+export const TIMELINE_ZOOMS = {
+  weeks: { title: "Weeks", days: 28, step: 7 },
+  months: { title: "Months", days: 182, step: 28 },
+};
 
 export const TASK_PRIORITIES = [
   { value: 1, title: "Low", color: "secondary" },
@@ -48,6 +94,7 @@ const emptyForm = {
   acceptance_criteria: null,
   company_id: null,
   parent_id: null,
+  project_id: null,
   priority: 2,
   assignee_id: null,
   reviewer_id: null,
@@ -57,6 +104,7 @@ const emptyForm = {
   start_date: null,
   due_date: null,
   estimate_minutes: null,
+  story_points: null,
   lock_version: 0,
   checklist: [],
   subtasks: [],
@@ -73,6 +121,7 @@ const toForm = (task) => ({
   description: task.description ?? null,
   acceptance_criteria: task.acceptance_criteria ?? null,
   parent_id: task.parent_id,
+  project_id: task.project_id ?? null,
   priority: task.priority?.value ?? 2,
   assignee_id: task.assignee_id,
   reviewer_id: task.reviewer_id ?? null,
@@ -82,6 +131,7 @@ const toForm = (task) => ({
   start_date: task.start_date,
   due_date: task.due_date,
   estimate_minutes: task.estimate_minutes ?? null,
+  story_points: task.story_points ?? null,
   lock_version: task.lock_version,
 });
 
@@ -122,11 +172,29 @@ export const useTaskStore = defineStore("TaskStore", {
     tagOptions: [],
     templateOptions: [],
     createContext: null,
+    // Set while a project's task list is shown: new top-level tasks join that project.
+    contextProjectId: null,
+    projectOptions: [],
     isQuickCreateOpen: false,
     quickCreateParent: null,
     draftTemplateName: null,
     draftTemplateCompany: null,
     selectedIds: [],
+    layout: storedLayout(),
+    board: { columns: [], transitions: {} },
+    loadingColumnIds: [],
+    timeline: { tasks: [], dependencies: [], undated_count: 0, truncated: false },
+    timelineZoom: "weeks",
+    // Weeks zoom opens on last week so recent work stays in view.
+    timelineStart: (() => {
+      const start = startOfWeek(new Date());
+      start.setDate(start.getDate() - 7);
+
+      return toIsoDate(start);
+    })(),
+    savedViews: [],
+    activeViewId: null,
+    drawerTaskId: null,
     // Tree view: subtasks loaded per expanded parent id.
     children: {},
     expandedIds: [],
@@ -144,6 +212,7 @@ export const useTaskStore = defineStore("TaskStore", {
       const narrowing = [
         "search_data", "task_status_id", "priority", "category", "overdue", "due_from", "due_to",
         "completed_from", "tag", "blocked", "unassigned", "involvement", "branch_id", "department_id", "team_id",
+        "group_by",
       ];
 
       return !narrowing.some((key) => {
@@ -160,6 +229,20 @@ export const useTaskStore = defineStore("TaskStore", {
 
       return [...options.values()];
     },
+    filterParams: (state) =>
+      Object.fromEntries(
+        Object.entries(state.search).filter(
+          ([key, value]) => !NON_FILTER_KEYS.includes(key) && value !== null && value !== undefined && value !== "",
+        ),
+      ),
+    timelineRange: (state) => {
+      const [year, month, day] = state.timelineStart.split("-").map(Number);
+      const end = new Date(year, month - 1, day);
+      end.setDate(end.getDate() + TIMELINE_ZOOMS[state.timelineZoom].days - 1);
+
+      return { from: state.timelineStart, to: toIsoDate(end) };
+    },
+    activeView: (state) => state.savedViews.find((view) => view.id === state.activeViewId) ?? null,
   },
 
   actions: {
@@ -181,6 +264,230 @@ export const useTaskStore = defineStore("TaskStore", {
 
     resetFilters() {
       api.reset();
+    },
+
+    /** Reload whatever the current layout shows. */
+    load() {
+      if (this.layout === "board") return this.fetchBoard();
+      if (this.layout === "timeline") return this.fetchTimeline();
+
+      return this.get();
+    },
+
+    setLayout(layout) {
+      this.layout = layout;
+      try {
+        localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
+      } catch {
+        // Private windows may block storage; the layout still applies for this visit.
+      }
+    },
+
+    // Board -----------------------------------------------------------------
+    async fetchBoard() {
+      this.isLoading = true;
+      try {
+        const { data } = await api.get("/task/board", this.filterParams);
+        this.board = data.data;
+      } finally {
+        this.isLoading = false;
+      }
+    },
+
+    async loadMoreColumn(column) {
+      if (this.loadingColumnIds.includes(column.status.id)) return;
+      this.loadingColumnIds = [...this.loadingColumnIds, column.status.id];
+      try {
+        const { data } = await api.get("/task/board", {
+          ...this.filterParams,
+          column_status_id: column.status.id,
+          offset: column.tasks.length,
+        });
+        const more = data.data.columns[0];
+        if (more) {
+          column.tasks = [...column.tasks, ...more.tasks.filter((task) => !column.tasks.some((card) => card.id === task.id))];
+          column.total = more.total;
+        }
+      } finally {
+        this.loadingColumnIds = this.loadingColumnIds.filter((id) => id !== column.status.id);
+      }
+    },
+
+    canMoveTo(task, status) {
+      if (!task || task.task_status_id === status.id) return false;
+      // A reviewed task is completed by its reviewer's approval, not by a drag.
+      if (task.reviewer_id && status.category === "done") return false;
+
+      return (this.board.transitions?.[task.task_status_id] ?? []).includes(status.id);
+    },
+
+    /**
+     * Drag a card to another column. The card moves at once; if the move is
+     * cancelled or refused, the board reloads to show the real state.
+     */
+    async moveCard(task, status) {
+      const from = this.board.columns.find((column) => column.status.id === task.task_status_id);
+      const to = this.board.columns.find((column) => column.status.id === status.id);
+      if (!from || !to || !this.canMoveTo(task, status)) return;
+
+      from.tasks = from.tasks.filter((card) => card.id !== task.id);
+      from.total -= 1;
+      to.tasks = [{ ...task, task_status_id: status.id, status }, ...to.tasks];
+      to.total += 1;
+
+      const moved = await this.transition(task, status).catch(() => null);
+      if (!moved) this.fetchBoard();
+    },
+
+    /** Add a card straight into a column. */
+    async addToColumn(column, title) {
+      const task = await this.quickCreate({ title });
+      if (task.task_status_id !== column.status.id && this.canMoveTo(task, column.status)) {
+        await $api(`/task/task/${task.id}/transition`, { method: "POST", body: { task_status_id: column.status.id } });
+      }
+      succesAlert(`${task.code} created.`);
+      this.fetchBoard();
+    },
+
+    // Timeline --------------------------------------------------------------
+    async fetchTimeline() {
+      this.isLoading = true;
+      try {
+        const { data } = await api.get("/task/timeline", { ...this.filterParams, ...this.timelineRange });
+        this.timeline = data.data;
+      } finally {
+        this.isLoading = false;
+      }
+    },
+
+    shiftTimeline(direction) {
+      const [year, month, day] = this.timelineStart.split("-").map(Number);
+      const start = new Date(year, month - 1, day + direction * TIMELINE_ZOOMS[this.timelineZoom].step);
+      this.timelineStart = toIsoDate(startOfWeek(start));
+      this.fetchTimeline();
+    },
+
+    timelineToday() {
+      const start = startOfWeek(new Date());
+      start.setDate(start.getDate() - (this.timelineZoom === "weeks" ? 7 : 28));
+      this.timelineStart = toIsoDate(start);
+      this.fetchTimeline();
+    },
+
+    setTimelineZoom(zoom) {
+      this.timelineZoom = zoom;
+      this.timelineToday();
+    },
+
+    /** Move or resize a bar: saves the new dates and keeps the bar in place. */
+    async rescheduleTask(task, dates) {
+      try {
+        const response = await $api(`/task/task/${task.id}`, {
+          method: "PATCH",
+          body: { ...dates, lock_version: task.lock_version },
+        });
+        this.syncTask(response.data);
+      } catch (error) {
+        const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
+        errorAlert(error.status === 409 ? "Someone else changed this task. The timeline was refreshed." : firstError ?? error.data?.message ?? "Could not change the dates.");
+        this.fetchTimeline();
+      }
+    },
+
+    // Saved views -------------------------------------------------------------
+    async fetchSavedViews() {
+      const { data } = await api.show("/task/saved-view");
+      this.savedViews = data.data;
+    },
+
+    viewPayload(name) {
+      const { project_id: projectId, ...filters } = this.filterParams;
+
+      return {
+        name,
+        layout: this.layout,
+        group_by: this.search.group_by,
+        // Inside a project the project is fixed by the page, not by the view.
+        filters: this.contextProjectId ? filters : { ...filters, ...(projectId ? { project_id: projectId } : {}) },
+      };
+    },
+
+    async saveView(name) {
+      const response = await request("/task/saved-view", { method: "POST", body: this.viewPayload(name) });
+      succesAlert(response.message);
+      await this.fetchSavedViews();
+      this.activeViewId = response.data.id;
+    },
+
+    async updateView(view) {
+      const response = await request(`/task/saved-view/${view.id}`, { method: "PUT", body: this.viewPayload(view.name) });
+      succesAlert(response.message);
+      await this.fetchSavedViews();
+    },
+
+    async deleteView(view) {
+      const result = await Swal.fire({
+        title: `Delete "${view.name}"?`,
+        text: "Only the saved view is removed. No tasks change.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Delete</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+      });
+      if (!result.isConfirmed) return;
+
+      await request(`/task/saved-view/${view.id}`, { method: "DELETE" });
+      if (this.activeViewId === view.id) this.activeViewId = null;
+      await this.fetchSavedViews();
+    },
+
+    /** Replace the current filters, layout and grouping with a saved view's. */
+    applyView(view) {
+      Object.keys(this.search).forEach((key) => {
+        if (!["page", "paginate"].includes(key)) this.search[key] = null;
+      });
+      this.search.search_data = "";
+      Object.assign(this.search, view.filters, { page: 1, group_by: view.group_by });
+      if (this.contextProjectId) this.search.project_id = this.contextProjectId;
+      this.setLayout(view.layout);
+      this.activeViewId = view.id;
+    },
+
+    // Drawer ------------------------------------------------------------------
+    openDrawer(taskId) {
+      this.drawerTaskId = taskId;
+    },
+
+    closeDrawer() {
+      this.drawerTaskId = null;
+    },
+
+    /** Put a fresh copy of a task wherever the open layout shows it. */
+    syncTask(task) {
+      this.replaceRow(task);
+      const columns = this.board.columns ?? [];
+      const from = columns.find((column) => column.tasks.some((card) => card.id === task.id));
+      if (from) {
+        const card = { ...from.tasks.find((item) => item.id === task.id), ...task };
+        const to = columns.find((column) => column.status.id === card.task_status_id);
+        if (to && to !== from) {
+          // Changed status elsewhere (e.g. in the drawer): move the card to match.
+          from.tasks = from.tasks.filter((item) => item.id !== task.id);
+          from.total -= 1;
+          to.tasks = [card, ...to.tasks];
+          to.total += 1;
+        } else {
+          from.tasks = from.tasks.map((item) => (item.id === task.id ? card : item));
+        }
+      }
+      if (this.timeline.tasks?.length) {
+        this.timeline = {
+          ...this.timeline,
+          tasks: this.timeline.tasks.map((row) => (row.id === task.id ? { ...row, ...task } : row)),
+        };
+      }
     },
 
     async fetchTask(id) {
@@ -294,9 +601,13 @@ export const useTaskStore = defineStore("TaskStore", {
     async quickCreate(payload, parent = null) {
       const response = await $api(parent ? `/task/task/${parent.id}/subtasks` : "/task/task", {
         method: "POST",
-        body: { ...payload, request_id: newRequestId() },
+        body: {
+          ...(parent || !this.contextProjectId ? {} : { project_id: this.contextProjectId }),
+          ...payload,
+          request_id: newRequestId(),
+        },
       });
-      if (this.tasks?.data) this.get();
+      if (this.layout === "list" && this.tasks?.data) this.get();
       if (parent && this.task?.id === parent.id) this.refreshTask();
 
       return response.data;
@@ -313,6 +624,7 @@ export const useTaskStore = defineStore("TaskStore", {
           body: { ...changes, lock_version: task.lock_version },
         });
         this.task = response.data;
+        this.syncTask(response.data);
         this.fetchActivities(task.id);
 
         return response.data;
@@ -366,11 +678,11 @@ export const useTaskStore = defineStore("TaskStore", {
           method: "PATCH",
           body: { ...changes, lock_version: task.lock_version },
         });
-        this.replaceRow(response.data);
+        this.syncTask(response.data);
       } catch (error) {
         const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
         errorAlert(error.status === 409 ? "Someone else changed this task. The list was refreshed." : firstError ?? error.data?.message ?? "Could not save the change.");
-        if (error.status === 409) this.get();
+        if (error.status === 409) this.load();
       }
     },
 
@@ -444,11 +756,18 @@ export const useTaskStore = defineStore("TaskStore", {
 
     create(defaults = {}) {
       this.form.reset();
-      Object.assign(this.form, defaults, { request_id: newRequestId() });
+      Object.assign(this.form, { project_id: this.contextProjectId }, defaults, { request_id: newRequestId() });
       this.knownEmployees = [];
       this.draftTemplateName = null;
       this.draftTemplateCompany = null;
       this.isDialogVisible = true;
+    },
+
+    /** Open projects the user can see; the task's current project stays listed. */
+    async fetchProjectOptions(searchText = "", current = null) {
+      const { data } = await api.get("/project/active/projects", { search_data: searchText });
+      const options = data.data ?? [];
+      this.projectOptions = current && !options.some((project) => project.id === current.id) ? [current, ...options] : options;
     },
 
     async fetchTemplateOptions(companyId) {
@@ -476,7 +795,7 @@ export const useTaskStore = defineStore("TaskStore", {
         body: { ...options, request_id: newRequestId() },
       });
       succesAlert(response.message);
-      this.get();
+      this.load();
 
       return response.data;
     },
@@ -508,7 +827,7 @@ export const useTaskStore = defineStore("TaskStore", {
         method: "POST",
         body: { task_ids: this.selectedIds, ...payload },
       });
-      this.get();
+      this.load();
 
       return response;
     },
@@ -544,7 +863,7 @@ export const useTaskStore = defineStore("TaskStore", {
 
     afterSave(task) {
       this.closeDialog();
-      this.get();
+      this.load();
       if (this.task && [task.id, task.parent_id].includes(this.task.id)) {
         this.refreshTask();
       }
@@ -568,7 +887,7 @@ export const useTaskStore = defineStore("TaskStore", {
           isReopening ? "Why reopen this task?" : "Why cancel this task?",
           true,
         );
-        if (!answer) return;
+        if (!answer) return null;
         body = { ...body, ...answer };
       }
 
@@ -581,7 +900,9 @@ export const useTaskStore = defineStore("TaskStore", {
         this.task = response.data;
         this.fetchActivities(task.id);
       }
-      this.replaceRow(response.data);
+      this.syncTask(response.data);
+
+      return response.data;
     },
 
     /** The reviewer approves (note optional) or sends the task back (note required). */
@@ -599,7 +920,7 @@ export const useTaskStore = defineStore("TaskStore", {
         this.task = response.data;
         this.fetchActivities(task.id);
       }
-      this.replaceRow(response.data);
+      this.syncTask(response.data);
     },
 
     async archive(task) {
@@ -636,7 +957,7 @@ export const useTaskStore = defineStore("TaskStore", {
         this.task = task;
         this.fetchActivities(task.id);
       }
-      this.get();
+      this.load();
     },
 
     closeDialog() {

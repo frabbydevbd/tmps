@@ -6,17 +6,26 @@ use App\Http\Controllers\v1\Authentication\TwoFactorAuthController;
 use App\Http\Controllers\v1\Authorization\RoleManageController;
 use App\Http\Controllers\v1\Configaration\GenderController;
 use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
+use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
+use App\Http\Controllers\v1\Meeting\MeetingController;
+use App\Http\Controllers\v1\MyWork\MyWorkController;
 use App\Http\Controllers\v1\Organization\BranchController;
 use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
 use App\Http\Controllers\v1\Organization\DesignationController;
 use App\Http\Controllers\v1\Organization\TeamController;
+use App\Http\Controllers\v1\Project\ProjectController;
+use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
 use App\Http\Controllers\v1\Task\TaskRecurrenceController;
+use App\Http\Controllers\v1\Task\TaskSavedViewController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use App\Http\Controllers\v1\Task\TaskTemplateController;
+use App\Http\Controllers\v1\TimeTracking\TimeEntryController;
+use App\Http\Controllers\v1\Workload\EmployeeCapacityController;
+use App\Http\Controllers\v1\Workload\WorkloadController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login-sso', [AuthController::class, 'loginWithSSO']);
@@ -80,6 +89,16 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::post('gender/rearrange', [GenderController::class, 'rearrange'])->middleware('permission:gender')->name('gender.rearrange');
     });
 
+    Route::prefix('project')->group(function () {
+        Route::get('active/projects', [ProjectController::class, 'getActiveProject'])->middleware('permission:task.access')->name('project.active');
+        Route::apiResource('project', ProjectController::class)->middleware('permission:project');
+        Route::prefix('project/{project}')->group(function () {
+            Route::post('restore', [ProjectController::class, 'restore'])->middleware('permission:project.destroy')->name('project.restore');
+            Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
+            Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
+        });
+    });
+
     Route::prefix('task')->group(function () {
         Route::apiResource('task-status', TaskStatusController::class)->middleware('permission:task-status');
         Route::get('active/task-statuses', [TaskStatusController::class, 'getActiveTaskStatus'])->middleware('permission:task.access')->name('task-status.active');
@@ -89,6 +108,10 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('task-template/{taskTemplate}/draft', [TaskTemplateController::class, 'draft'])->middleware('permission:task.create')->name('task-template.draft');
 
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
+        Route::apiResource('saved-view', TaskSavedViewController::class)->only(['index', 'store', 'update', 'destroy'])
+            ->parameters(['saved-view' => 'savedView'])->middleware('permission:task.access')->names('task-saved-view');
+        Route::get('board', [TaskController::class, 'board'])->middleware('permission:task.access')->name('task.board');
+        Route::get('timeline', [TaskController::class, 'timeline'])->middleware('permission:task.access')->name('task.timeline');
         Route::get('active/tags', [TaskController::class, 'getActiveTag'])->middleware('permission:task.access')->name('task-tag.active');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
         Route::get('create-context', [TaskController::class, 'createContext'])->middleware('permission:task.access')->name('task.create-context');
@@ -118,6 +141,62 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
 
                 Route::post('dependencies', [TaskDependencyController::class, 'store'])->name('task.dependency.store');
                 Route::delete('dependencies/{dependsOn}', [TaskDependencyController::class, 'destroy'])->whereNumber('dependsOn')->name('task.dependency.destroy');
+            });
+        });
+    });
+
+    Route::prefix('workload')->group(function () {
+        Route::get('workload', [WorkloadController::class, 'index'])->middleware('permission:workload.access')->name('workload.index');
+        Route::get('employee/{employee}/capacity', [EmployeeCapacityController::class, 'index'])->middleware('permission:workload.access')->name('employee-capacity.index');
+        Route::post('employee/{employee}/capacity', [EmployeeCapacityController::class, 'store'])->middleware('permission:workload.edit')->name('employee-capacity.store');
+        Route::put('capacity/{capacity}', [EmployeeCapacityController::class, 'update'])->middleware('permission:workload.edit')->name('employee-capacity.update');
+        Route::delete('capacity/{capacity}', [EmployeeCapacityController::class, 'destroy'])->middleware('permission:workload.edit')->name('employee-capacity.destroy');
+    });
+
+    Route::prefix('my-work')->middleware('permission:task.access')->group(function () {
+        Route::get('overview', [MyWorkController::class, 'overview'])->name('my-work.overview');
+        Route::get('tasks', [MyWorkController::class, 'tasks'])->name('my-work.tasks');
+        Route::get('timesheet', [MyWorkController::class, 'timesheet'])->name('my-work.timesheet');
+        Route::get('history', [MyWorkController::class, 'history'])->name('my-work.history');
+        Route::get('meetings', [MyWorkController::class, 'meetings'])->middleware('permission:meeting.access')->name('my-work.meetings');
+    });
+
+    Route::prefix('time-tracking')->group(function () {
+        Route::apiResource('time-entry', TimeEntryController::class)
+            ->parameters(['time-entry' => 'timeEntry'])->middleware('permission:time-entry');
+    });
+
+    Route::prefix('setting/integrations')->group(function () {
+        $integrationGroups = array_keys(config('integrations', []));
+
+        Route::get('/', [IntegrationSettingController::class, 'index'])->middleware('permission:integration.access')->name('integration.index');
+        Route::put('{group}', [IntegrationSettingController::class, 'update'])->middleware('permission:integration.edit')->whereIn('group', $integrationGroups)->name('integration.update');
+        Route::post('{group}/test', [IntegrationSettingController::class, 'test'])->middleware(['permission:integration.edit', 'throttle:10,1'])->whereIn('group', $integrationGroups)->name('integration.test');
+    });
+
+    Route::prefix('meeting')->group(function () {
+        Route::get('summary', [MeetingController::class, 'summary'])->middleware('permission:meeting.access')->name('meeting.summary');
+        Route::post('conflicts', [MeetingController::class, 'conflicts'])->middleware('permission:meeting.access')->name('meeting.conflicts');
+        Route::post('availability', [MeetingController::class, 'availability'])->middleware('permission:meeting.access')->name('meeting.availability');
+        Route::get('conference-providers', [MeetingController::class, 'conferenceProviders'])->middleware('permission:meeting.access')->name('meeting.conference-providers');
+        Route::get('form-context', [MeetingController::class, 'formContext'])->middleware('permission:meeting.create')->name('meeting.form-context');
+        // Cancelling keeps the meeting in history, so there is no delete.
+        Route::apiResource('meeting', MeetingController::class)->except('destroy')->middleware('permission:meeting');
+        Route::prefix('meeting/{meeting}')->group(function () {
+            Route::post('cancel', [MeetingController::class, 'cancel'])->middleware('permission:meeting.destroy')->name('meeting.cancel');
+            Route::post('rsvp', [MeetingController::class, 'rsvp'])->middleware('permission:meeting.access')->name('meeting.rsvp');
+            Route::post('conference/sync', [MeetingController::class, 'syncConference'])->middleware('permission:meeting.edit')->name('meeting.conference.sync');
+            Route::post('calendar/sync', [MeetingController::class, 'syncCalendar'])->middleware('permission:meeting.edit')->name('meeting.calendar.sync');
+            Route::post('attendance', [MeetingController::class, 'attendance'])->middleware('permission:meeting.edit')->name('meeting.attendance');
+            Route::put('agenda', [MeetingController::class, 'agenda'])->middleware('permission:meeting.edit')->name('meeting.agenda');
+            Route::get('activities', [MeetingController::class, 'activities'])->middleware('permission:meeting.access')->name('meeting.activities');
+
+            Route::middleware('permission:meeting.edit')->scopeBindings()->group(function () {
+                Route::post('action-items', [MeetingActionItemController::class, 'store'])->name('meeting.action-item.store');
+                Route::put('action-items/{actionItem}', [MeetingActionItemController::class, 'update'])->name('meeting.action-item.update');
+                Route::delete('action-items/{actionItem}', [MeetingActionItemController::class, 'destroy'])->name('meeting.action-item.destroy');
+                Route::post('action-items/convert-all', [MeetingActionItemController::class, 'convertAll'])->name('meeting.action-item.convert-all');
+                Route::post('action-items/{actionItem}/convert', [MeetingActionItemController::class, 'convert'])->name('meeting.action-item.convert');
             });
         });
     });

@@ -30,6 +30,13 @@ const estimateHours = computed({
   },
 });
 
+const storyPoints = computed({
+  get: () => form.value.story_points,
+  set: (points) => {
+    form.value.story_points = points === "" || points === null ? null : Math.max(0, Math.round(Number(points)));
+  },
+});
+
 const searchTags = debounce((text) => {
   taskStore.fetchTagOptions(form.value.company_id, text ?? "");
 }, 400);
@@ -175,6 +182,7 @@ watch(
             <v-col cols="12" md="6">
               <EmployeePicker
                 v-model="form.assignee_id"
+                show-workload
                 label="Primary assignee"
                 placeholder="Unassigned"
                 :error-messages="form.errors.get('assignee_id')"
@@ -240,7 +248,7 @@ watch(
                 :error-messages="form.errors.get('due_date')"
               />
             </v-col>
-            <v-col cols="12" md="4">
+            <v-col cols="6" md="2">
               <AppTextField
                 v-model="estimateHours"
                 label="Estimate (hours)"
@@ -249,6 +257,17 @@ watch(
                 step="0.25"
                 placeholder="e.g. 4"
                 :error-messages="form.errors.get('estimate_minutes')"
+              />
+            </v-col>
+            <v-col cols="6" md="2">
+              <AppTextField
+                v-model="storyPoints"
+                label="Story points"
+                type="number"
+                min="0"
+                step="1"
+                placeholder="e.g. 5"
+                :error-messages="form.errors.get('story_points')"
               />
             </v-col>
           </v-row>

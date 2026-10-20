@@ -20,6 +20,11 @@ class DemoDataSeeder extends Seeder
         $this->call([
             TaskStatusSeeder::class,
             TaskDemoSeeder::class,
+            ProjectDemoSeeder::class,
+            TaskViewDemoSeeder::class,
+            TimeEntryDemoSeeder::class,
+            MyWorkDemoSeeder::class,
+            MeetingDemoSeeder::class,
         ]);
     }
 }

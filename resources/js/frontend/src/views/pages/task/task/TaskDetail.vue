@@ -14,10 +14,10 @@ import {
   dueHint,
   formatDate,
   formatDateTime,
-  formatEstimate,
   initials,
   timeAgo,
 } from "@/views/pages/task/task/taskDisplay.js";
+import { describeChanges, eventOf } from "@/views/pages/task/task/taskActivity.js";
 import { onMounted, watch } from "vue";
 import { useDisplay } from "vuetify";
 
@@ -30,6 +30,10 @@ const taskPermission = computed(() => permission.getPermission.task);
 
 const taskStore = useTaskStore();
 const task = computed(() => taskStore.task);
+
+// Breadcrumb: "… / {name}  CODE".
+const { setPageCrumb } = usePageCrumb();
+watch(task, (value) => setPageCrumb(value?.title, value?.code), { immediate: true });
 const activities = computed(() => taskStore.activities);
 const notFound = ref(false);
 const { smAndDown } = useDisplay();
@@ -71,87 +75,6 @@ const acceptanceItems = computed(() =>
     .map((line) => line.trim())
     .filter(Boolean),
 );
-
-const EVENTS = {
-  created: { label: "created the task", icon: "tabler-plus", color: "primary" },
-  updated: { label: "updated the task", icon: "tabler-edit", color: "info" },
-  status_changed: { label: "changed the status", icon: "tabler-arrows-exchange", color: "primary" },
-  completed: { label: "completed the task", icon: "tabler-circle-check", color: "success" },
-  cancelled: { label: "cancelled the task", icon: "tabler-circle-x", color: "error" },
-  reopened: { label: "reopened the task", icon: "tabler-rotate", color: "warning" },
-  review_approved: { label: "approved the task", icon: "tabler-rosette-discount-check", color: "success" },
-  review_changes_requested: { label: "asked for changes", icon: "tabler-arrow-back-up", color: "warning" },
-  archived: { label: "archived the task", icon: "tabler-archive", color: "secondary" },
-  restored: { label: "restored the task", icon: "tabler-restore", color: "success" },
-  member_added: { label: "added supporting members", icon: "tabler-user-plus", color: "info" },
-  member_removed: { label: "removed supporting members", icon: "tabler-user-minus", color: "secondary" },
-  follower_added: { label: "started following", icon: "tabler-bell", color: "info" },
-  follower_removed: { label: "stopped following", icon: "tabler-bell-off", color: "secondary" },
-  checklist_item_added: { label: "added a checklist item", icon: "tabler-list-check", color: "info" },
-  checklist_item_completed: { label: "ticked off a checklist item", icon: "tabler-checkbox", color: "success" },
-  checklist_item_reopened: { label: "unticked a checklist item", icon: "tabler-square", color: "warning" },
-  checklist_item_renamed: { label: "renamed a checklist item", icon: "tabler-pencil", color: "info" },
-  checklist_item_removed: { label: "removed a checklist item", icon: "tabler-list-details", color: "secondary" },
-  tags_changed: { label: "changed the tags", icon: "tabler-tags", color: "info" },
-  dependency_added: { label: "added a blocker", icon: "tabler-lock", color: "warning" },
-  dependency_removed: { label: "removed a blocker", icon: "tabler-lock-open", color: "success" },
-  duplicated: { label: "duplicated the task", icon: "tabler-copy", color: "info" },
-  recurrence_set: { label: "made the task repeat", icon: "tabler-repeat", color: "primary" },
-  recurrence_updated: { label: "changed the repeat settings", icon: "tabler-repeat", color: "info" },
-  recurrence_stopped: { label: "stopped the repeat", icon: "tabler-repeat-off", color: "secondary" },
-};
-const eventOf = (activity) =>
-  EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
-
-const FIELD_LABELS = {
-  title: "Title",
-  description: "Description",
-  acceptance_criteria: "Acceptance criteria",
-  priority: "Priority",
-  start_date: "Start date",
-  due_date: "Due date",
-  estimate_minutes: "Estimate",
-  branch_id: "Branch",
-  department_id: "Department",
-  team_id: "Team",
-  parent_id: "Parent task",
-  assignee_id: "Assignee",
-  reviewer_id: "Reviewer",
-  task_status_id: "Status",
-  employees: "People",
-  checklist_item: "Item",
-  tags: "Tags",
-  depends_on: "Task",
-  rule: "Repeat",
-  copy: "Copy",
-};
-const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy"];
-const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
-
-const describeValue = (field, value) => {
-  if (value === null || value === undefined || value === "") return "none";
-  if (Array.isArray(value)) {
-    return value.length ? value.map((item) => item?.name ?? item).join(", ") : "none";
-  }
-  if (typeof value === "object") return value.name ?? "—";
-  if (field === "priority") return PRIORITY_LABELS[value] ?? value;
-  if (field === "estimate_minutes") return formatEstimate(value);
-  if (field.endsWith("date")) return formatDate(value);
-  const text = String(value);
-
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
-};
-
-const describeChanges = (changes) =>
-  Object.entries(changes ?? {})
-    .filter(([field]) => FIELD_LABELS[field])
-    .map(([field, change]) => {
-      if (SINGLE_VALUE_FIELDS.includes(field) && !(change.from && change.to)) {
-        return describeValue(field, change.to ?? change.from);
-      }
-
-      return `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`;
-    });
 
 const load = async () => {
   notFound.value = false;
@@ -288,6 +211,10 @@ watch(() => props.taskId, load);
                   Created by {{ task.createdBy?.name ?? "system" }} {{ timeAgo(task.created_at) }}
                   · updated {{ timeAgo(task.updated_at) }}
                   <template v-if="task.origin_type === 'template'"> · from a template</template>
+                  <template v-if="task.origin_type === 'meeting'">
+                    · from
+                    <RouterLink :to="{ name: 'meeting-meeting-id', params: { id: task.origin_id } }">a meeting</RouterLink>
+                  </template>
                   <template v-if="task.occurrence_date"> · occurrence of {{ formatDate(task.occurrence_date) }}</template>
                   <template v-if="task.origin_type === 'duplicate'">
                     · copy of
@@ -468,7 +395,7 @@ watch(() => props.taskId, load);
       </VAlert>
 
       <VRow>
-        <VCol cols="12" md="8">
+        <VCol cols="12" md="7" xl="8">
           <TaskDetailsPanel v-if="smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
           <VCard class="mb-4">
             <VCardItem>
@@ -644,7 +571,7 @@ watch(() => props.taskId, load);
           </VCard>
         </VCol>
 
-        <VCol cols="12" md="4">
+        <VCol cols="12" md="5" xl="4">
           <TaskDetailsPanel v-if="!smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
 
           <TaskDependenciesCard :task="task" :editable="!!canEditDependencies" class="mb-4" />

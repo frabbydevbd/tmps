@@ -378,6 +378,8 @@
     "watchTriggerable": true,
     "watchWithFilter": true,
     "whenever": true,
-    "useFontScale": true
+    "useFontScale": true,
+    "currentPageCrumb": true,
+    "usePageCrumb": true
   }
 }

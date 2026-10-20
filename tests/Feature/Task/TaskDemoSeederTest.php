@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Task\Task;
+use App\Models\Task\TaskSavedView;
 use App\Models\Task\TaskTemplate;
 use App\Models\User;
 use Database\Seeders\AccessSeeder;
@@ -21,7 +22,9 @@ test('demo data builds tasks in every lifecycle state with history', function ()
     $this->seed(DemoDataSeeder::class);
 
     $tasks = Task::withoutGlobalScopes()->with('status')->get();
-    expect($tasks)->toHaveCount(29)
+    // 29 from TaskDemoSeeder plus 11 from MyWorkDemoSeeder.
+    // 40 from the task demo plus one converted from a meeting action item.
+    expect($tasks)->toHaveCount(41)
         ->and($tasks->pluck('status.category')->unique()->sort()->values()->all())
         ->toBe(['cancelled', 'done', 'in_progress', 'review', 'todo'])
         ->and($tasks->whereNotNull('archived_at'))->toHaveCount(1)
@@ -89,7 +92,7 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(DemoDataSeeder::class);
     $this->seed(TaskDemoSeeder::class);
 
-    expect(Task::withoutGlobalScopes()->count())->toBe(29)
+    expect(Task::withoutGlobalScopes()->count())->toBe(41)
         ->and(DB::table('task_checklist_items')->count())->toBe(30)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
@@ -122,4 +125,17 @@ test('demo data includes tasks waiting for review, sent back and approved', func
         'Update the API rate limit docs' => 'in_progress',
         'Rotate the staging database password' => 'done',
     ]);
+});
+
+test('demo data gives the demo logins saved views for each layout', function () {
+    $this->seed(DemoDataSeeder::class);
+    $this->seed(DemoDataSeeder::class);
+
+    $manager = User::where('email', 'demo.manager@tmps.test')->first();
+    $views = TaskSavedView::where('user_id', $manager->id)->get();
+
+    expect($views)->toHaveCount(5)
+        ->and($views->pluck('layout')->unique()->sort()->values()->all())->toBe(['board', 'list', 'timeline'])
+        ->and($views->firstWhere('name', 'Portal plan')->filters)->toHaveKey('project_id')
+        ->and(TaskSavedView::count())->toBe(7);
 });

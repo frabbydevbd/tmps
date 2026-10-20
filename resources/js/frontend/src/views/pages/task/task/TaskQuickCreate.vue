@@ -129,6 +129,7 @@ watch(
             <div class="flex-grow-1" style="min-inline-size: 14rem">
               <EmployeePicker
                 v-model="form.assignee_id"
+                show-workload
                 placeholder="Assignee (optional)"
                 density="compact"
                 :error-messages="errors.assignee_id"

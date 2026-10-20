@@ -89,6 +89,31 @@ const AVATAR_COLORS = ["primary", "success", "info", "warning", "error", "second
 
 export const avatarColor = (id) => AVATAR_COLORS[(id ?? 0) % AVATAR_COLORS.length];
 
+export const formatPoints = (points) => (points === null || points === undefined ? null : `${points} pt${points === 1 ? "" : "s"}`);
+
+/**
+ * Logged time against the estimate, e.g. "4h logged of 14h" and "10h left".
+ * Returns null while the task has neither an estimate nor any logged time.
+ */
+export const effortSummary = (task) => {
+  const estimate = task.estimate_minutes ?? null;
+  const logged = task.logged_minutes ?? null;
+  if (!estimate && !logged) return null;
+  const spent = (minutes) => (minutes ? formatEstimate(minutes) : "0h");
+
+  if (!estimate) return { text: `${spent(logged)} logged, no estimate`, percent: null, remaining: null, isOver: false };
+  if (logged === null) return { text: `${formatEstimate(estimate)} estimated`, percent: null, remaining: null, isOver: false };
+
+  const remaining = estimate - logged;
+
+  return {
+    text: `${spent(logged)} logged of ${formatEstimate(estimate)}`,
+    percent: Math.min(100, Math.round((logged * 100) / estimate)),
+    remaining: remaining >= 0 ? `${spent(remaining)} left` : `${formatEstimate(-remaining)} over estimate`,
+    isOver: remaining < 0,
+  };
+};
+
 export const formatEstimate = (minutes) => {
   if (!minutes) return "—";
   const hours = Math.floor(minutes / 60);

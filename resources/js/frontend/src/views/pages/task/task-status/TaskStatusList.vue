@@ -47,25 +47,17 @@ const CATEGORY_STYLE = {
 
 <template>
   <div>
+    <PageHeader title="Task statuses" subtitle="Define the workflow every task moves through.">
+      <VBtn
+        v-if="taskStatusPermission?.create"
+        density="compact"
+        prepend-icon="tabler-plus"
+        @click="taskStatusStore.isDialogVisible = true"
+      >
+        New status
+      </VBtn>
+    </PageHeader>
     <VCard>
-      <VCardText class="d-flex flex-wrap align-center gap-4">
-        <div>
-          <h5 class="text-h5">Task statuses</h5>
-          <div class="text-body-2 text-medium-emphasis">
-            Define the workflow every task moves through.
-          </div>
-        </div>
-        <VSpacer />
-        <VBtn
-          v-if="taskStatusPermission?.create"
-          prepend-icon="tabler-plus"
-          @click="taskStatusStore.isDialogVisible = true"
-        >
-          New status
-        </VBtn>
-      </VCardText>
-      <VDivider />
-
       <VCardText class="pb-0">
         <VAlert type="info" variant="tonal" icon="tabler-route">
           New tasks start in the <b>default</b> status. Moving into a <b>Done</b>

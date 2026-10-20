@@ -59,6 +59,12 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      project: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
       taskStatus: {
         access: false,
         create: false,
@@ -66,6 +72,28 @@ export const usePermissionStore = defineStore({
         delete: false,
       },
       taskTemplate: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      workload: {
+        access: false,
+        edit: false,
+      },
+      timeEntry: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      meeting: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      integration: {
         access: false,
         create: false,
         edit: false,
@@ -139,6 +167,12 @@ export const usePermissionStore = defineStore({
             edit: false,
             delete: false,
           },
+          project: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
           taskStatus: {
             access: false,
             create: false,
@@ -146,6 +180,28 @@ export const usePermissionStore = defineStore({
             delete: false,
           },
           taskTemplate: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          workload: {
+            access: false,
+            edit: false,
+          },
+          timeEntry: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          meeting: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          integration: {
             access: false,
             create: false,
             edit: false,
@@ -217,6 +273,11 @@ export const usePermissionStore = defineStore({
           if (permission.slug === "task.edit") permissions.task.edit = true;
           if (permission.slug === "task.destroy")
             permissions.task.delete = true;
+          if (permission.slug === "project.access") permissions.project.access = true;
+          if (permission.slug === "project.create") permissions.project.create = true;
+          if (permission.slug === "project.edit") permissions.project.edit = true;
+          if (permission.slug === "project.destroy")
+            permissions.project.delete = true;
           if (permission.slug === "task-status.access")
             permissions.taskStatus.access = true;
           if (permission.slug === "task-status.create")
@@ -233,6 +294,18 @@ export const usePermissionStore = defineStore({
             permissions.taskTemplate.edit = true;
           if (permission.slug === "task-template.destroy")
             permissions.taskTemplate.delete = true;
+          if (permission.slug === "workload.access") permissions.workload.access = true;
+          if (permission.slug === "workload.edit") permissions.workload.edit = true;
+          if (permission.slug === "time-entry.access") permissions.timeEntry.access = true;
+          if (permission.slug === "time-entry.create") permissions.timeEntry.create = true;
+          if (permission.slug === "time-entry.edit") permissions.timeEntry.edit = true;
+          if (permission.slug === "time-entry.destroy") permissions.timeEntry.delete = true;
+          if (permission.slug === "meeting.access") permissions.meeting.access = true;
+          if (permission.slug === "meeting.create") permissions.meeting.create = true;
+          if (permission.slug === "meeting.edit") permissions.meeting.edit = true;
+          if (permission.slug === "meeting.destroy") permissions.meeting.delete = true;
+          if (permission.slug === "integration.access") permissions.integration.access = true;
+          if (permission.slug === "integration.edit") permissions.integration.edit = true;
         });
 
         this.permissions = permissions;

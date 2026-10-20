@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Http\Resources\Meeting;
+
+use App\Http\Resources\CreatedOrUpdatedByResource;
+use App\Models\Meeting\Meeting;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class MeetingResource extends JsonResource
+{
+    /**
+     * Transform the resource into an array. Times are UTC ISO strings; the
+     * client shows them in the meeting's timezone.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $person = fn ($employee) => $employee ? [
+            'id' => $employee->id,
+            'name' => $employee->name,
+            'code' => $employee->code,
+            'image' => $employee->image ? asset($employee->image) : null,
+        ] : null;
+        $employeeId = $request->user()?->employee_id;
+        $agendaMinutes = $this->relationLoaded('agendaItems') ? (int) $this->agendaItems->sum('duration_minutes') : null;
+
+        return [
+            'id' => $this->id,
+            'code' => $this->code,
+            'title' => $this->title,
+            'type' => ['value' => $this->type, 'label' => Meeting::TYPES[$this->type] ?? $this->type],
+            'purpose' => $this->purpose,
+            'objectives' => $this->objectives,
+            'pre_reading' => $this->pre_reading,
+            'notes' => $this->notes,
+            'company_id' => $this->company_id,
+            'organizer_id' => $this->organizer_id,
+            'chair_id' => $this->chair_id,
+            'project_id' => $this->project_id,
+            'organizer' => $this->whenLoaded('organizer', fn () => $person($this->organizer)),
+            'chair' => $this->whenLoaded('chair', fn () => $person($this->chair)),
+            'project' => $this->whenLoaded('project', fn () => $this->project ? ['id' => $this->project->id, 'code' => $this->project->code, 'name' => $this->project->name] : null),
+            'starts_at' => $this->starts_at->toIso8601String(),
+            'ends_at' => $this->ends_at->toIso8601String(),
+            'timezone' => $this->timezone,
+            'duration_minutes' => $this->resource->durationMinutes(),
+            'location' => $this->location,
+            'online_url' => $this->online_url,
+            'conference_provider' => $this->conference_provider,
+            'conference' => $this->when(
+                $this->conference_provider !== null || $this->conference_external_provider !== null,
+                fn () => [
+                    'provider' => $this->conference_provider ?? $this->conference_external_provider,
+                    'label' => match ($this->conference_provider ?? $this->conference_external_provider) {
+                        'zoom' => 'Zoom',
+                        'google_meet' => 'Google Meet',
+                        default => null,
+                    },
+                    'status' => $this->conference_status ?? Meeting::CONFERENCE_PENDING,
+                    'error' => $this->conference_error,
+                    'passcode' => $this->conference_passcode,
+                    'synced_at' => $this->conference_synced_at,
+                    // The host link starts the call as its host, so only the people who run the meeting get it.
+                    'host_url' => $request->user() && $this->resource->isHostedBy($request->user()) ? $this->conference_host_url : null,
+                ],
+            ),
+            // The meeting's own Google Calendar event; Google Meet calls are one already.
+            'calendar' => $this->when(
+                $this->calendar_status !== null || $this->calendar_event_id !== null,
+                fn () => [
+                    'status' => $this->calendar_status ?? Meeting::CALENDAR_SYNCED,
+                    'error' => $this->calendar_error,
+                    'url' => $this->calendar_event_url,
+                    'synced_at' => $this->calendar_synced_at,
+                ],
+            ),
+            'visibility' => ['value' => $this->visibility, 'label' => Meeting::VISIBILITIES[$this->visibility] ?? $this->visibility],
+            'status' => $this->status,
+            'cancelled_at' => $this->cancelled_at,
+            'cancel_reason' => $this->cancel_reason,
+            'series_id' => $this->series_id,
+            'occurrence_date' => $this->occurrence_date?->toDateString(),
+            'is_exception' => $this->is_exception,
+            'series' => $this->whenLoaded('series', fn () => $this->series ? [
+                'id' => $this->series->id,
+                ...$this->series->rule(),
+                'ended' => $this->series->ended_at !== null,
+            ] : null),
+            'participants' => $this->whenLoaded('participants', fn () => $this->participants
+                ->sortBy(fn ($participant) => [$participant->employee_id === $this->organizer_id ? 0 : 1, $participant->is_required ? 0 : 1, $participant->employee?->name])
+                ->values()
+                ->map(fn ($participant) => [
+                    'employee' => $person($participant->employee),
+                    'is_required' => $participant->is_required,
+                    'rsvp' => $participant->rsvp,
+                    'rsvp_note' => $participant->rsvp_note,
+                    'responded_at' => $participant->responded_at,
+                    'attendance' => $participant->attendance,
+                ])),
+            'rsvp_counts' => $this->whenLoaded('participants', fn () => $this->participants->countBy('rsvp')),
+            'my_rsvp' => $this->whenLoaded('participants', fn () => $this->participants->firstWhere('employee_id', $employeeId)?->rsvp),
+            'my_attendance' => $this->whenLoaded('participants', fn () => $this->participants->firstWhere('employee_id', $employeeId)?->attendance),
+            'agenda_items_count' => $this->when(isset($this->agenda_items_count), $this->agenda_items_count),
+            'action_items_count' => $this->when(isset($this->action_items_count), $this->action_items_count),
+            'agenda' => $this->whenLoaded('agendaItems', fn () => $this->agendaItems->map(fn ($item) => [
+                'id' => $item->id,
+                'title' => $item->title,
+                'description' => $item->description,
+                'owner_id' => $item->owner_id,
+                'owner' => $person($item->owner),
+                'duration_minutes' => $item->duration_minutes,
+            ])),
+            'agenda_minutes' => $this->when($agendaMinutes !== null, $agendaMinutes),
+            'agenda_overrun_minutes' => $this->when($agendaMinutes !== null, fn () => max(0, $agendaMinutes - $this->resource->durationMinutes())),
+            'action_items' => $this->whenLoaded('actionItems', fn () => $this->actionItems->map(fn ($item) => [
+                'id' => $item->id,
+                'title' => $item->title,
+                'assignee_id' => $item->assignee_id,
+                'assignee' => $person($item->assignee),
+                'due_date' => $item->due_date?->toDateString(),
+                'converted_at' => $item->converted_at,
+                'task' => $item->task ? [
+                    'id' => $item->task->id,
+                    'code' => $item->task->code,
+                    ...(in_array($item->task->id, $this->resource->visibleTaskIds ?? [], true) ? [
+                        'title' => $item->task->title,
+                        'status' => $item->task->status ? ['name' => $item->task->status->name, 'color' => $item->task->status->color, 'category' => $item->task->status->category] : null,
+                        'can_view' => true,
+                    ] : ['can_view' => false]),
+                ] : null,
+            ])),
+            'abilities' => $this->when($this->resource->abilities !== null, fn () => $this->resource->abilities),
+            'lock_version' => $this->lock_version,
+            'createdBy' => $this->whenLoaded('createdBy', fn () => $this->createdBy ? new CreatedOrUpdatedByResource($this->createdBy) : null),
+            'created_at' => $this->created_at,
+            'updated_at' => $this->updated_at,
+        ];
+    }
+}

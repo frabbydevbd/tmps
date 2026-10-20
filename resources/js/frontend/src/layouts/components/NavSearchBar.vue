@@ -1,14 +1,12 @@
 <script setup>
 import Shepherd from "shepherd.js";
 import { withQuery } from "ufo";
-import { useConfigStore } from "@core/stores/config";
 
 defineOptions({
   // 👉 Is App Search Bar Visible
   inheritAttrs: false,
 });
 
-const configStore = useConfigStore();
 const isAppSearchBarVisible = ref(false);
 
 const closeSearchBar = () => {
@@ -46,27 +44,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    class="d-flex align-center cursor-pointer"
+  <button
+    type="button"
+    class="topbar-search"
     v-bind="$attrs"
-    style="user-select: none"
-    @click="isAppSearchBarVisible = !isAppSearchBarVisible"
+    aria-label="Search"
+    @click="Shepherd.activeTour?.cancel(); isAppSearchBarVisible = !isAppSearchBarVisible"
   >
-    <!-- 👉 Search Trigger button -->
-    <!-- close active tour while opening search bar using icon -->
-    <IconBtn @click="Shepherd.activeTour?.cancel()">
-      <VIcon icon="tabler-search" />
-    </IconBtn>
-
-    <span
-      v-if="configStore.appContentLayoutNav === 'vertical'"
-      class="d-none d-md-flex align-center text-disabled ms-2"
-      @click="Shepherd.activeTour?.cancel()"
-    >
-      <span class="me-2">Search</span>
-      <span class="meta-key">&#8984;K</span>
-    </span>
-  </div>
+    <VIcon icon="tabler-search" size="15" />
+    <span class="topbar-search__text">Search pages…</span>
+    <kbd>&#8984;K</kbd>
+  </button>
 
   <!-- 👉 App Bar Search -->
   <LazyAppBarSearch v-model:isDialogVisible="isAppSearchBarVisible">
