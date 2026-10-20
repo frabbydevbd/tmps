@@ -35,6 +35,8 @@ const EVENTS = {
   comment_replied: { label: "replied to a comment", icon: "tabler-message-reply", color: "primary" },
   comment_edited: { label: "edited a comment", icon: "tabler-message-2", color: "info" },
   comment_deleted: { label: "deleted a comment", icon: "tabler-message-off", color: "secondary" },
+  attachment_added: { label: "attached a file", icon: "tabler-paperclip", color: "primary" },
+  attachment_removed: { label: "removed a file", icon: "tabler-file-off", color: "secondary" },
 };
 export const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -66,8 +68,9 @@ const FIELD_LABELS = {
   minutes: "Time",
   work_date: "Work date",
   comment: "Comment",
+  attachment: "File",
 };
-const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy", "minutes", "work_date", "comment"];
+const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy", "minutes", "work_date", "comment", "attachment"];
 const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
 const describeValue = (field, value) => {

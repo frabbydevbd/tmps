@@ -3,6 +3,7 @@ import { usePermissionStore } from "@/store/Permission.js";
 import { useTaskStore } from "@/store/features/task/Task.js";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
+import TaskAttachmentsCard from "@/views/pages/task/task/TaskAttachmentsCard.vue";
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
 import TaskComments from "@/views/pages/task/task/TaskComments.vue";
 import TaskDetailsPanel from "@/views/pages/task/task/TaskDetailsPanel.vue";
@@ -272,6 +273,11 @@ onBeforeUnmount(() => taskStore.closeDrawer());
           </VCard>
 
           <TaskChecklistCard :task="task" :editable="!!(taskPermission?.edit && task.abilities?.transition && !isArchived)" class="mb-5" />
+
+          <div class="section-label">
+            Files<span v-if="task.attachments_count" class="ms-1 font-mono">{{ task.attachments_count }}</span>
+          </div>
+          <TaskAttachmentsCard :task="task" compact class="mb-5" />
 
           <div class="d-flex align-center mb-3 gap-1">
             <VTabs v-model="conversationTab" density="compact" class="conversation-tabs">

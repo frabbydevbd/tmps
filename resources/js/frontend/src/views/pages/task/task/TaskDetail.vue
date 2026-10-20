@@ -1,6 +1,7 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
 import { priorityColor, useTaskStore } from "@/store/features/task/Task.js";
+import TaskAttachmentsCard from "@/views/pages/task/task/TaskAttachmentsCard.vue";
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
 import TaskComments from "@/views/pages/task/task/TaskComments.vue";
 import TaskDependenciesCard from "@/views/pages/task/task/TaskDependenciesCard.vue";
@@ -582,6 +583,7 @@ watch(() => props.taskId, load);
 
         <VCol cols="12" md="5" xl="4">
           <TaskDetailsPanel v-if="!smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
+          <TaskAttachmentsCard :task="task" class="mb-4" />
 
           <TaskDependenciesCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
           <TaskRepeatCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
