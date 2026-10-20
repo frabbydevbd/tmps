@@ -21,7 +21,10 @@ use Illuminate\Validation\ValidationException;
  */
 final class TaskCommentService
 {
-    public function __construct(protected TaskActivityService $activityService) {}
+    public function __construct(
+        protected TaskActivityService $activityService,
+        protected TaskNotifier $notifier,
+    ) {}
 
     /**
      * Top-level comments, newest first, each with its replies oldest first.
@@ -64,6 +67,8 @@ final class TaskCommentService
             return $comment;
         });
 
+        $this->notifier->commentPosted($task, $comment, $mentionIds);
+
         return $this->showComment($task, $comment);
     }
 
@@ -83,11 +88,13 @@ final class TaskCommentService
             return $this->showComment($task, $comment);
         }
 
+        $newMentionIds = array_values(array_diff($mentionIds, $comment->mentions()->pluck('employees.id')->all()));
         DB::transaction(function () use ($task, $comment, $data, $mentionIds) {
             $comment->forceFill(['body' => $data['body'], 'edited_at' => now()])->save();
             $comment->mentions()->sync($mentionIds);
             $this->activityService->record($task, 'comment_edited', ['comment' => ['to' => $this->describe($comment)]]);
         });
+        $this->notifier->commentPosted($task, $comment, $newMentionIds, isNew: false);
 
         return $this->showComment($task, $comment);
     }

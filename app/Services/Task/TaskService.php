@@ -42,6 +42,7 @@ final class TaskService
         protected TaskActivityService $activityService,
         protected TaskOrgUnitService $orgUnits,
         protected TaskCustomFieldService $customFields,
+        protected TaskNotifier $notifier,
     ) {}
 
     public function getAllTask(array $data): LengthAwarePaginator
@@ -351,6 +352,10 @@ final class TaskService
                 return $task;
             });
 
+            $this->notifier->peopleChanged($task, null, null, $memberIds);
+            Task::where('parent_id', $task->id)->whereNotNull('assignee_id')->get()
+                ->each(fn (Task $child) => $this->notifier->peopleChanged($child, null, null));
+
             return $this->showTask($task);
         });
     }
@@ -623,10 +628,13 @@ final class TaskService
         $fields = array_intersect_key($data, array_flip(self::TRACKED_FIELDS));
         unset($fields['branch_id'], $fields['department_id'], $fields['team_id']);
 
+        $oldAssigneeId = $task->assignee_id;
+        $oldReviewerId = $task->reviewer_id;
+        $addedMemberIds = $memberIds === null ? [] : array_values(array_diff($memberIds, $task->members()->pluck('employees.id')->all()));
         $newEmployeeIds = array_filter([
             array_key_exists('assignee_id', $fields) && $fields['assignee_id'] !== $task->assignee_id ? $fields['assignee_id'] : null,
             array_key_exists('reviewer_id', $fields) && $fields['reviewer_id'] !== $task->reviewer_id ? $fields['reviewer_id'] : null,
-            ...array_diff($memberIds ?? [], $task->members()->pluck('employees.id')->all()),
+            ...$addedMemberIds,
             ...array_diff($followerIds ?? [], $task->followers()->pluck('employees.id')->all()),
         ]);
         $this->assertAssignableEmployees($newEmployeeIds);
@@ -691,7 +699,9 @@ final class TaskService
             }
         });
 
-        return $this->showTask($task->refresh());
+        $this->notifier->peopleChanged($task->refresh(), $oldAssigneeId, $oldReviewerId, $addedMemberIds);
+
+        return $this->showTask($task);
     }
 
     /**
@@ -810,7 +820,8 @@ final class TaskService
 
     private function moveTask(Task $task, int $statusId, ?string $reason, ?string $reviewEvent = null): Task
     {
-        DB::transaction(function () use ($task, $statusId, $reason, $reviewEvent) {
+        $move = null;
+        DB::transaction(function () use ($task, $statusId, $reason, $reviewEvent, &$move) {
             $locked = Task::withoutGlobalScopes()->with('status')->lockForUpdate()->findOrFail($task->id);
             $from = $locked->status;
             $to = TaskStatus::findOrFail($statusId);
@@ -862,7 +873,10 @@ final class TaskService
                     'to' => ['id' => $to->id, 'name' => $to->name],
                 ],
             ], $reason);
+            $move = [$from, $to, $event];
         });
+
+        $this->notifier->statusChanged($task->refresh(), ...$move, reason: $reason);
 
         if ($task->recurrence_id && $task->status()->first()?->isClosed()) {
             app(TaskRecurrenceService::class)->handleOccurrenceClosed($task->refresh());

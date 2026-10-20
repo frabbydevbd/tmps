@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Models\Authorization\Permission;
+use App\Models\Authorization\Role;
 use App\Models\Employee\Employee;
 use App\Models\Project\Project;
 use App\Models\Project\ProjectMilestone;
@@ -14,12 +16,16 @@ use App\Services\Project\ProjectMilestoneService;
 use App\Services\Task\TaskAttachmentService;
 use App\Services\Task\TaskCommentService;
 use App\Services\Task\TaskCustomFieldService;
+use App\Services\Task\TaskNotifier;
 use App\Services\Task\TaskService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Testing\Fakes\NotificationFake;
 
 /**
  * Collaboration walk-through on top of the project demo data: milestones on
@@ -44,12 +50,20 @@ class CollaborationDemoSeeder extends Seeder
         }
 
         $this->today = CarbonImmutable::today();
+        $this->grantFieldAdmins();
+
+        // An earlier demo seeder fakes notifications so no email goes out; the
+        // in-app ones made here must be stored for real.
+        if (Notification::getFacadeRoot() instanceof NotificationFake) {
+            Notification::swap(new ChannelManager(app()));
+        }
 
         DB::transaction(function () use ($portal, $ci, $manager, $member) {
             $this->seedMilestones($portal, $ci, $manager, $member);
             $this->seedComments($portal, $manager, $member);
             $this->seedAttachments($portal, $manager, $member);
             $this->seedCustomFields($portal, $manager);
+            $this->seedNotifications($portal, $manager, $member);
         });
 
         Carbon::setTestNow();
@@ -60,6 +74,20 @@ class CollaborationDemoSeeder extends Seeder
         $this->command?->line('  "Launch customer self-service portal" → Comments: a thread with @mentions, replies and an edit');
         $this->command?->line('  "Launch customer self-service portal" → Files: a PDF, a spreadsheet and a screenshot');
         $this->command?->line('  Settings → Task Fields: Platform, Customer ticket, Go-live date, Billable (filled in on the portal tasks)');
+        $this->command?->line('  Bell (top bar): demo.member@tmps.test has mentions, an assignment and due reminders');
+    }
+
+    /**
+     * Roles that manage task statuses also manage task custom fields.
+     */
+    private function grantFieldAdmins(): void
+    {
+        $fieldPermissions = Permission::where('slug', 'like', 'task-custom-field.%')->pluck('id');
+        Role::whereHas('permissions', fn ($query) => $query->where('slug', 'task-status.edit'))->get()
+            ->each(function (Role $role) use ($fieldPermissions) {
+                $role->permissions()->syncWithoutDetaching($fieldPermissions);
+                cache()->forget("role:{$role->id}:permissions");
+            });
     }
 
     private function seedMilestones(Project $portal, Project $ci, User $manager, User $member): void
@@ -204,6 +232,41 @@ class CollaborationDemoSeeder extends Seeder
 
         // Retired later: tasks keep the value, new tasks no longer show the field.
         $legacy->update(['is_active' => false]);
+    }
+
+    /**
+     * Bell notifications for the demo member, made by real actions: a new
+     * assignment, a mention and the due reminders job. Earlier demo steps
+     * already notify people when they run through the services.
+     */
+    private function seedNotifications(Project $portal, User $manager, User $member): void
+    {
+        if (Task::where('project_id', $portal->id)->where('title', 'Review the beta feedback form')->exists()) {
+            return;
+        }
+
+        $runbook = Task::where('project_id', $portal->id)->where('title', 'Write the deployment runbook')->whereNull('parent_id')->first();
+        if ($runbook) {
+            $this->actAs($manager, 1);
+            app(TaskCommentService::class)->storeComment($runbook, [
+                'body' => "<@{$member->employee_id}> can you add the rollback steps before the beta?",
+            ]);
+        }
+
+        // Right now, so the newest notice is not dated later today.
+        Carbon::setTestNow();
+        CarbonImmutable::setTestNow();
+        auth('api')->setUser($manager);
+        app(TaskService::class)->storeTask([
+            'title' => 'Review the beta feedback form',
+            'project_id' => $portal->id,
+            'assignee_id' => $member->employee_id,
+            'priority' => Task::PRIORITY_HIGH,
+            'due_date' => $this->day(1),
+        ]);
+
+        auth('api')->forgetUser();
+        app(TaskNotifier::class)->sendDueReminders();
     }
 
     /**

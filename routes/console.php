@@ -12,6 +12,9 @@ Artisan::command('inspire', function () {
 // command is idempotent, so overlapping or repeated runs are harmless.
 Schedule::command('tasks:generate-recurring')->hourly()->withoutOverlapping();
 
+// In-app reminders for tasks due tomorrow or overdue; each goes out once.
+Schedule::command('tasks:send-due-reminders')->dailyAt('08:00')->withoutOverlapping();
+
 // Meetings: keep open-ended series generated ahead, and remind people before
 // a meeting starts. Both commands are idempotent.
 Schedule::command('meetings:extend-series')->daily()->withoutOverlapping();

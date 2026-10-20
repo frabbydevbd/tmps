@@ -9,6 +9,7 @@ use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
 use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
 use App\Http\Controllers\v1\Meeting\MeetingController;
 use App\Http\Controllers\v1\MyWork\MyWorkController;
+use App\Http\Controllers\v1\Notification\NotificationController;
 use App\Http\Controllers\v1\Organization\BranchController;
 use App\Http\Controllers\v1\Organization\CompanyController;
 use App\Http\Controllers\v1\Organization\DepartmentController;
@@ -43,6 +44,15 @@ Route::post('/login/two-factor-challenge', [AuthController::class, 'twoFactorCha
 
 Route::middleware(['auth:api', 'admin'])->group(function () {
     Route::get('permissions', [AuthController::class, 'permissions']);
+    // Every user reads and clears only their own notifications.
+    Route::prefix('notifications')->group(function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('notification.index');
+        Route::get('unread-count', [NotificationController::class, 'unreadCount'])->name('notification.unread-count');
+        Route::post('read-all', [NotificationController::class, 'markAllRead'])->name('notification.read-all');
+        Route::get('preferences', [NotificationController::class, 'preferences'])->name('notification.preferences');
+        Route::put('preferences', [NotificationController::class, 'updatePreferences'])->name('notification.preferences.update');
+        Route::post('{notification}/read', [NotificationController::class, 'markRead'])->whereUuid('notification')->name('notification.read');
+    });
     Route::post('logout', [AuthController::class, 'logout']);
 
     Route::post('account/login-logs', [LoginLogController::class, 'index'])->name('login-log.index');

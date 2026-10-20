@@ -6,6 +6,7 @@ use App\Models\Task\Task;
 use App\Models\Task\TaskComment;
 use App\Models\Task\TaskCustomField;
 use App\Models\Task\TaskCustomFieldValue;
+use App\Models\User;
 use Database\Seeders\AccessSeeder;
 use Database\Seeders\CollaborationDemoSeeder;
 use Database\Seeders\DemoDataSeeder;
@@ -68,4 +69,17 @@ test('demo data defines custom fields with values on the portal tasks', function
     expect(TaskCustomField::withoutGlobalScopes()->pluck('name')->all())->toContain('Platform', 'Customer ticket', 'Billable')
         ->and(TaskCustomFieldValue::where('task_id', $task->id)->count())->toBe(5)
         ->and(TaskCustomField::withoutGlobalScopes()->where('name', 'Legacy cost centre')->value('is_active'))->toBeFalse();
+});
+
+test('demo data leaves bell notifications for the demo member', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $member = User::where('email', 'demo.member@tmps.test')->first();
+    $kinds = $member->notifications()->get()->pluck('data.kind')->unique()->values()->all();
+
+    expect($kinds)->toContain('mentioned', 'assigned', 'due_soon');
+
+    $count = $member->notifications()->count();
+    $this->seed(CollaborationDemoSeeder::class);
+    expect($member->notifications()->count())->toBe($count);
 });

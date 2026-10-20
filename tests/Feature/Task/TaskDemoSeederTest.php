@@ -23,8 +23,9 @@ test('demo data builds tasks in every lifecycle state with history', function ()
 
     $tasks = Task::withoutGlobalScopes()->with('status')->get();
     // 29 from TaskDemoSeeder plus 11 from MyWorkDemoSeeder.
-    // 40 from the task demo plus one converted from a meeting action item.
-    expect($tasks)->toHaveCount(41)
+    // 40 from the task demo, one converted from a meeting action item and
+    // one assigned in the collaboration demo.
+    expect($tasks)->toHaveCount(42)
         ->and($tasks->pluck('status.category')->unique()->sort()->values()->all())
         ->toBe(['cancelled', 'done', 'in_progress', 'review', 'todo'])
         ->and($tasks->whereNotNull('archived_at'))->toHaveCount(1)
@@ -92,7 +93,7 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(DemoDataSeeder::class);
     $this->seed(TaskDemoSeeder::class);
 
-    expect(Task::withoutGlobalScopes()->count())->toBe(41)
+    expect(Task::withoutGlobalScopes()->count())->toBe(42)
         ->and(DB::table('task_checklist_items')->count())->toBe(30)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
