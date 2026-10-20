@@ -6,14 +6,15 @@ import ProjectHealthPill from "@/views/pages/project/project/ProjectHealthPill.v
 import ProjectStatusPill from "@/views/pages/project/project/ProjectStatusPill.vue";
 import { badgeStyle, badgeText, shortDate } from "@/views/pages/project/project/projectDisplay.js";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
-import { avatarColor, initials } from "@/views/pages/task/task/taskDisplay.js";
 import { useDisplay } from "vuetify";
 
 /**
  * Every project the user can see, side by side, with health worked out by
  * the server for the whole filtered set.
  */
-const { smAndDown } = useDisplay();
+const { smAndDown, width: viewportWidth } = useDisplay();
+// Below 1400px the next milestone column goes, so the table fits without scrolling.
+const showNextMilestone = computed(() => viewportWidth.value >= 1400);
 const router = useRouter();
 const permission = usePermissionStore();
 const canSeeMoney = computed(() => permission.getPermission.projectBudget?.access);
@@ -102,7 +103,8 @@ const healthBar = computed(() => {
   return rows.map((row) => ({ ...row, share: total ? (row.count * 100) / total : 0, color: HEALTH_ITEMS.find((item) => item.value === row.value)?.color }));
 });
 const activeCount = computed(() => (summary.value?.by_status ?? []).filter((row) => ["planning", "active", "on_hold"].includes(row.value)).reduce((sum, row) => sum + row.count, 0));
-const money = (value, currency) => `${currency} ${Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+const money = (value, currency) =>
+  `${currency} ${Number(value ?? 0).toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 2 })}`;
 
 const progressColor = (project) => (project.health?.level === "off_track" ? "error" : project.health?.level === "at_risk" ? "warning" : "success");
 const open = (project) => router.push({ name: "project-project-id", params: { id: project.id } });
@@ -231,11 +233,9 @@ onMounted(() => {
         <thead>
           <tr>
             <th>Project</th>
-            <th>Manager</th>
-            <th>Status</th>
-            <th>Health</th>
+            <th>Status &amp; health</th>
             <th style="min-inline-size: 9rem">Progress</th>
-            <th>Next milestone</th>
+            <th v-if="showNextMilestone">Next milestone</th>
             <th>Ends</th>
             <th v-if="canSeeMoney" class="text-end">Budget used</th>
           </tr>
@@ -247,24 +247,17 @@ onMounted(() => {
                 <span class="code-badge" :style="badgeStyle(project)">{{ badgeText(project) }}</span>
                 <div class="min-w-0">
                   <div class="font-weight-medium text-high-emphasis text-truncate project-name">{{ project.name }}</div>
-                  <div class="text-caption text-medium-emphasis text-truncate">
-                    <span class="font-mono">{{ project.code }}</span><template v-if="project.department"> · {{ project.department.name }}</template>
+                  <div class="text-caption text-medium-emphasis text-truncate project-meta">
+                    <span class="font-mono">{{ project.code }}</span><template v-if="project.department"> · {{ project.department.name }}</template><template v-if="project.manager"> · {{ project.manager.name }}</template>
                   </div>
                 </div>
               </div>
             </td>
             <td>
-              <div v-if="project.manager" class="d-flex align-center gap-2 text-no-wrap">
-                <VAvatar :color="avatarColor(project.manager.id)" variant="tonal" size="24">
-                  <span class="avatar-initials">{{ initials(project.manager.name) }}</span>
-                </VAvatar>
-                <span class="text-body-2">{{ project.manager.name }}</span>
+              <div class="d-flex flex-column align-start gap-1">
+                <ProjectStatusPill :status="project.status" />
+                <ProjectHealthPill v-if="project.health" :project="project" />
               </div>
-            </td>
-            <td><ProjectStatusPill :status="project.status" /></td>
-            <td>
-              <ProjectHealthPill v-if="project.health" :project="project" />
-              <span v-else class="text-disabled">—</span>
             </td>
             <td>
               <div class="d-flex align-center gap-2">
@@ -275,7 +268,7 @@ onMounted(() => {
                 {{ project.task_stats?.open ?? 0 }} open<span v-if="project.task_stats?.overdue" class="text-error"> · {{ project.task_stats.overdue }} overdue</span>
               </div>
             </td>
-            <td>
+            <td v-if="showNextMilestone">
               <template v-if="project.next_milestone">
                 <div class="text-body-2 text-truncate" style="max-inline-size: 11rem">{{ project.next_milestone.name }}</div>
                 <div class="text-caption font-mono" :class="project.next_milestone.is_overdue ? 'text-error' : 'text-medium-emphasis'">{{ shortDate(project.next_milestone.due_date) }}</div>
@@ -286,7 +279,7 @@ onMounted(() => {
             <td v-if="canSeeMoney" class="text-end text-no-wrap">
               <template v-if="project.budget?.amount">
                 <span class="font-mono" :class="project.budget.percent_used >= 100 ? 'text-error' : ''">{{ project.budget.percent_used }}%</span>
-                <div class="text-caption text-medium-emphasis">{{ money(project.budget.spent, project.budget.currency) }}</div>
+                <div class="text-caption text-medium-emphasis">{{ money(project.budget.spent, project.budget.currency) }} of {{ money(project.budget.amount, project.budget.currency) }}</div>
               </template>
               <span v-else class="text-disabled">—</span>
             </td>
@@ -381,8 +374,9 @@ onMounted(() => {
   inline-size: 32px;
 }
 
-.project-name {
-  max-inline-size: 16rem;
+.project-name,
+.project-meta {
+  max-inline-size: 18rem;
 }
 
 .avatar-initials {
