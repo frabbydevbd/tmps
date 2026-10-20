@@ -31,6 +31,10 @@ const EVENTS = {
   time_logged: { label: "logged time", icon: "tabler-clock-plus", color: "primary" },
   time_updated: { label: "corrected logged time", icon: "tabler-clock-edit", color: "info" },
   time_removed: { label: "removed logged time", icon: "tabler-clock-minus", color: "secondary" },
+  comment_added: { label: "commented", icon: "tabler-message", color: "primary" },
+  comment_replied: { label: "replied to a comment", icon: "tabler-message-reply", color: "primary" },
+  comment_edited: { label: "edited a comment", icon: "tabler-message-2", color: "info" },
+  comment_deleted: { label: "deleted a comment", icon: "tabler-message-off", color: "secondary" },
 };
 export const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -61,8 +65,9 @@ const FIELD_LABELS = {
   copy: "Copy",
   minutes: "Time",
   work_date: "Work date",
+  comment: "Comment",
 };
-const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy", "minutes", "work_date"];
+const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy", "minutes", "work_date", "comment"];
 const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
 const describeValue = (field, value) => {
@@ -81,7 +86,8 @@ const describeValue = (field, value) => {
 
 export const describeChanges = (changes) =>
   Object.entries(changes ?? {})
-    .filter(([field]) => FIELD_LABELS[field])
+    // A deleted comment's text is gone, so its entry has nothing to show.
+    .filter(([field, change]) => FIELD_LABELS[field] && !(field === "comment" && !(change.to ?? change.from)?.name))
     .map(([field, change]) => {
       if (SINGLE_VALUE_FIELDS.includes(field) && !(change.from && change.to)) {
         return describeValue(field, change.to ?? change.from);
