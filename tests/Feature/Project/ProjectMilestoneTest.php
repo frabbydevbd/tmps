@@ -122,7 +122,7 @@ test('a milestone past its date is overdue and counted on the project', function
 
     $this->getJson(route('project.show', $this->project->id))
         ->assertOk()
-        ->assertJsonPath('data.milestone_stats', ['total' => 2, 'completed' => 1, 'overdue' => 1]);
+        ->assertJsonPath('data.milestone_stats', ['total' => 2, 'completed' => 1, 'overdue' => 1, 'oldest_overdue_date' => now()->subDays(2)->toDateString()]);
 });
 
 test('removing a milestone keeps its tasks and records the unlink', function () {

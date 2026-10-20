@@ -5,6 +5,7 @@ namespace App\Services\Project;
 use App\Exceptions\ApiException;
 use App\Models\Employee\Employee;
 use App\Models\Project\Project;
+use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 
 final class ProjectService
 {
+    public function __construct(protected ProjectHealthService $health) {}
+
     /**
      * Fields whose changes are written to the project history on update.
      */
@@ -33,15 +36,7 @@ final class ProjectService
             ->orderByDesc('projects.id')
             ->paginate($data['paginate'] ?? config('app.paginate'));
 
-        $projectIds = $projects->getCollection()->pluck('id')->all();
-        $stats = $this->taskStats($projectIds, withBlocked: true);
-        $milestoneStats = $this->milestoneStats($projectIds);
-        $user = auth('api')->user();
-        $projects->getCollection()->each(function (Project $project) use ($stats, $milestoneStats, $user) {
-            $project->taskStats = $stats[$project->id] ?? $this->emptyStats(withBlocked: true);
-            $project->milestoneStats = $milestoneStats[$project->id];
-            $project->abilities = ['manage' => $project->isManageableBy($user)];
-        });
+        $this->addFigures($projects->getCollection());
 
         return $projects;
     }
@@ -92,12 +87,45 @@ final class ProjectService
             'archivedBy:id,name,image,email',
         ])->loadCount('members');
 
-        $project->taskStats = $this->taskStats([$project->id], withBlocked: true)[$project->id] ?? $this->emptyStats(withBlocked: true);
+        $this->addFigures(collect([$project]));
         $project->memberStats = $this->memberTaskStats($project);
-        $project->milestoneStats = $this->milestoneStats([$project->id])[$project->id];
-        $project->abilities = ['manage' => $project->isManageableBy(auth('api')->user())];
 
         return $project;
+    }
+
+    /**
+     * Task and milestone figures, health and the viewer's abilities for each
+     * project, with one query per figure for the whole set.
+     *
+     * @param  Collection<int, Project>  $projects
+     */
+    public function addFigures(Collection $projects): void
+    {
+        $ids = $projects->pluck('id')->all();
+        $stats = $this->taskStats($ids, withBlocked: true);
+        $milestoneStats = $this->milestoneStats($ids);
+        $facts = $this->healthFacts($projects);
+        $user = auth('api')->user();
+
+        $projects->each(function (Project $project) use ($stats, $milestoneStats, $facts, $user) {
+            $project->taskStats = $stats[$project->id] ?? $this->emptyStats(withBlocked: true);
+            $project->milestoneStats = $milestoneStats[$project->id];
+            $project->health = $this->health->evaluate($project, $project->taskStats, $project->milestoneStats, $facts[$project->id] ?? []);
+            if ($user) {
+                $project->abilities = ['manage' => $project->isManageableBy($user)];
+            }
+        });
+    }
+
+    /**
+     * Facts beyond task and milestone figures that health rules use.
+     *
+     * @param  Collection<int, Project>  $projects
+     * @return array<int, array<string, mixed>>
+     */
+    public function healthFacts(Collection $projects): array
+    {
+        return [];
     }
 
     /**
@@ -321,6 +349,7 @@ final class ProjectService
             ->selectRaw("SUM(CASE WHEN task_statuses.category = 'cancelled' THEN 1 ELSE 0 END) as cancelled")
             ->selectRaw("SUM(CASE WHEN task_statuses.category IN ('in_progress', 'review') THEN 1 ELSE 0 END) as in_progress")
             ->selectRaw('SUM(CASE WHEN task_statuses.category IN ('.implode(',', array_fill(0, count($open), '?')).') AND tasks.due_date < ? THEN 1 ELSE 0 END) as overdue', [...array_values($open), $today])
+            ->selectRaw('SUM(CASE WHEN task_statuses.category IN ('.implode(',', array_fill(0, count($open), '?')).') AND tasks.due_date < ? AND tasks.priority = ? THEN 1 ELSE 0 END) as overdue_urgent', [...array_values($open), $today, Task::PRIORITY_URGENT])
             ->get()
             ->keyBy('project_id');
 
@@ -336,6 +365,7 @@ final class ProjectService
                 $stats['in_progress'] = (int) $row->in_progress;
                 $stats['open'] = $stats['total'] - $stats['done'] - $stats['cancelled'];
                 $stats['overdue'] = (int) $row->overdue;
+                $stats['overdue_urgent'] = (int) $row->overdue_urgent;
                 $eligible = $stats['total'] - $stats['cancelled'];
                 $stats['percent'] = $eligible > 0 ? (int) floor($stats['done'] * 100 / $eligible) : null;
             }
@@ -351,7 +381,7 @@ final class ProjectService
      * Milestone counts per project. Overdue means open with a past target date.
      *
      * @param  array<int, int>  $projectIds
-     * @return array<int, array{total: int, completed: int, overdue: int}>
+     * @return array<int, array{total: int, completed: int, overdue: int, oldest_overdue_date: string|null}>
      */
     public function milestoneStats(array $projectIds): array
     {
@@ -362,6 +392,7 @@ final class ProjectService
             ->selectRaw('COUNT(*) as total')
             ->selectRaw('SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END) as completed')
             ->selectRaw('SUM(CASE WHEN completed_at IS NULL AND due_date < ? THEN 1 ELSE 0 END) as overdue', [now()->toDateString()])
+            ->selectRaw('MIN(CASE WHEN completed_at IS NULL AND due_date < ? THEN due_date END) as oldest_overdue_date', [now()->toDateString()])
             ->get()
             ->keyBy('project_id') : collect();
 
@@ -369,6 +400,8 @@ final class ProjectService
             'total' => (int) ($rows->get($id)->total ?? 0),
             'completed' => (int) ($rows->get($id)->completed ?? 0),
             'overdue' => (int) ($rows->get($id)->overdue ?? 0),
+            // SQLite keeps dates with a time part; only the day matters.
+            'oldest_overdue_date' => isset($rows->get($id)->oldest_overdue_date) ? substr($rows->get($id)->oldest_overdue_date, 0, 10) : null,
         ]])->all();
     }
 
@@ -409,6 +442,7 @@ final class ProjectService
             'done' => 0,
             'cancelled' => 0,
             'overdue' => 0,
+            'overdue_urgent' => 0,
             ...($withBlocked ? ['blocked' => 0] : []),
             'percent' => null,
         ];

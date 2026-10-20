@@ -83,6 +83,13 @@ class Project extends Model
      */
     public ?array $milestoneStats = null;
 
+    /**
+     * Health with the rules that produced it, computed for responses only.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $health = null;
+
     protected function casts(): array
     {
         return [
