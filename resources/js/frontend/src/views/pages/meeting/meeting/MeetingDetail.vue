@@ -542,7 +542,8 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
         </div>
 
         <div class="d-flex flex-column gap-3 min-w-0">
-          <MeetingPreparation v-if="!isCancelled" :meeting="meeting" :can-manage="canManage" />
+          <!-- Preparation matters before the meeting; afterwards only its record is shown. -->
+          <MeetingPreparation v-if="!isCancelled && (!past || meeting.preparation?.length)" :meeting="meeting" :can-manage="canManage && !past" />
 
           <!-- People -->
           <VCard>
