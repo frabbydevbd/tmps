@@ -573,6 +573,7 @@ final class TaskService
             ...$this->progressCounts(),
             'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes(),
             'comments' => fn (Builder $q) => $q->whereNull('deleted_at'),
+            'attachments' => fn (Builder $q) => $q->whereNull('deleted_at'),
         ])
             ->loadSum('timeEntries as logged_minutes', 'minutes');
 

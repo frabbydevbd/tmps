@@ -6,13 +6,16 @@ use App\Models\Employee\Employee;
 use App\Models\Project\Project;
 use App\Models\Project\ProjectMilestone;
 use App\Models\Task\Task;
+use App\Models\Task\TaskAttachment;
 use App\Models\Task\TaskComment;
 use App\Models\User;
 use App\Services\Project\ProjectMilestoneService;
+use App\Services\Task\TaskAttachmentService;
 use App\Services\Task\TaskCommentService;
 use App\Services\Task\TaskService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -43,6 +46,7 @@ class CollaborationDemoSeeder extends Seeder
         DB::transaction(function () use ($portal, $ci, $manager, $member) {
             $this->seedMilestones($portal, $ci, $manager, $member);
             $this->seedComments($portal, $manager, $member);
+            $this->seedAttachments($portal, $manager, $member);
         });
 
         Carbon::setTestNow();
@@ -51,6 +55,7 @@ class CollaborationDemoSeeder extends Seeder
         $this->command?->line('  "Customer self-service portal" → Milestones tab: one done, one due soon, one later');
         $this->command?->line('  "CI reliability" has a milestone past its target date, so its health shows it');
         $this->command?->line('  "Launch customer self-service portal" → Comments: a thread with @mentions, replies and an edit');
+        $this->command?->line('  "Launch customer self-service portal" → Files: a PDF, a spreadsheet and a screenshot');
     }
 
     private function seedMilestones(Project $portal, Project $ci, User $manager, User $member): void
@@ -133,6 +138,33 @@ class CollaborationDemoSeeder extends Seeder
         $comments->storeComment($task, [
             'body' => "Release checklist for the beta is in the runbook: https://wiki.example.com/portal/beta-runbook\nPlease read it before Thursday.",
         ]);
+    }
+
+    /**
+     * Small real files on the launch task, stored through the service so they
+     * download like any upload.
+     */
+    private function seedAttachments(Project $portal, User $manager, User $member): void
+    {
+        $task = Task::where('project_id', $portal->id)->where('title', 'Launch customer self-service portal')->whereNull('parent_id')->first();
+        if (! $task || TaskAttachment::where('task_id', $task->id)->exists()) {
+            return;
+        }
+
+        $files = [
+            [$manager, 9, 'Beta runbook.pdf', "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 144]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 58>>stream\nBT /F1 18 Tf 30 80 Td (Beta runbook - demo file) Tj ET\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"],
+            [$member, 7, 'Beta customers.csv', "customer,contact,invited\nAcme Retail,ops@acme.example,yes\nNorth Wind,it@northwind.example,yes\nBlue Harbor,support@blueharbor.example,no\n"],
+            [$member, 2, 'Login screen.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')],
+        ];
+
+        $attachments = app(TaskAttachmentService::class);
+        foreach ($files as [$user, $daysAgo, $name, $content]) {
+            $path = tempnam(sys_get_temp_dir(), 'demo');
+            file_put_contents($path, $content);
+            $this->actAs($user, $daysAgo);
+            $attachments->storeAttachment($task, new UploadedFile($path, $name, null, null, true));
+            @unlink($path);
+        }
     }
 
     /**

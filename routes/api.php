@@ -17,6 +17,7 @@ use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Project\ProjectController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
+use App\Http\Controllers\v1\Task\TaskAttachmentController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
 use App\Http\Controllers\v1\Task\TaskCommentController;
 use App\Http\Controllers\v1\Task\TaskController;
@@ -142,6 +143,10 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
                 Route::post('comments', [TaskCommentController::class, 'store'])->name('task.comment.store');
                 Route::put('comments/{comment}', [TaskCommentController::class, 'update'])->name('task.comment.update');
                 Route::delete('comments/{comment}', [TaskCommentController::class, 'destroy'])->name('task.comment.destroy');
+                Route::get('attachments', [TaskAttachmentController::class, 'index'])->name('task.attachment.index');
+                Route::post('attachments', [TaskAttachmentController::class, 'store'])->middleware('throttle:30,1')->name('task.attachment.store');
+                Route::get('attachments/{attachment}/download', [TaskAttachmentController::class, 'download'])->name('task.attachment.download');
+                Route::delete('attachments/{attachment}', [TaskAttachmentController::class, 'destroy'])->name('task.attachment.destroy');
             });
             Route::post('recurrence/preview', [TaskRecurrenceController::class, 'preview'])->middleware('permission:task.access')->name('task.recurrence.preview');
             Route::put('recurrence', [TaskRecurrenceController::class, 'update'])->middleware('permission:task.edit')->name('task.recurrence.update');

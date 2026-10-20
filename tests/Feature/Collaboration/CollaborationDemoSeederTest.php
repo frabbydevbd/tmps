@@ -8,10 +8,12 @@ use Database\Seeders\AccessSeeder;
 use Database\Seeders\CollaborationDemoSeeder;
 use Database\Seeders\DemoDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    Storage::fake('local');
     $this->seed(AccessSeeder::class);
     createUser(['role_id' => 1]);
 });
@@ -43,4 +45,15 @@ test('demo data adds a comment thread with mentions and replies', function () {
 
     $this->seed(CollaborationDemoSeeder::class);
     expect(TaskComment::where('task_id', $task->id)->count())->toBe(5);
+});
+
+test('demo data attaches real files to the launch task', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $task = Task::where('title', 'Launch customer self-service portal')->whereNull('parent_id')->first();
+    $names = $task->attachments()->orderBy('id')->pluck('original_name')->all();
+
+    expect($names)->toBe(['Beta runbook.pdf', 'Beta customers.csv', 'Login screen.png'])
+        ->and($task->attachments()->pluck('mime_type')->all())->toContain('application/pdf', 'image/png');
+    $task->attachments->each(fn ($attachment) => Storage::disk('local')->assertExists($attachment->path));
 });
