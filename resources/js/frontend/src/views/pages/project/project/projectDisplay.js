@@ -74,6 +74,8 @@ const EVENTS = {
   cost_added: { label: "recorded a cost", icon: "tabler-receipt", color: "primary", kind: "changes" },
   cost_updated: { label: "corrected a cost", icon: "tabler-receipt", color: "info", kind: "changes" },
   cost_removed: { label: "removed a cost", icon: "tabler-receipt-off", color: "secondary", kind: "changes" },
+  dependency_added: { label: "added a dependency", icon: "tabler-link-plus", color: "warning", kind: "changes" },
+  dependency_removed: { label: "removed a dependency", icon: "tabler-link-minus", color: "success", kind: "changes" },
 };
 
 export const ACTIVITY_KINDS = [
@@ -99,6 +101,7 @@ const FIELD_LABELS = {
   milestone: "Milestone",
   deliverable: "Deliverable",
   budget: "Budget",
+  depends_on: "Waits on",
   cost: "Cost",
   owner_id: "Owner",
   milestone_id: "Milestone",
@@ -120,7 +123,7 @@ export const describeChanges = (changes) =>
   Object.entries(changes ?? {})
     .filter(([field]) => FIELD_LABELS[field])
     .map(([field, change]) =>
-      ["employees", "milestone", "deliverable", "cost"].includes(field) && !(change.from && change.to)
+      ["employees", "milestone", "deliverable", "cost", "depends_on"].includes(field) && !(change.from && change.to)
         ? `${field === "employees" ? "" : `${FIELD_LABELS[field]}: `}${describeValue(field, change.to ?? change.from)}`
         : `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`,
     );

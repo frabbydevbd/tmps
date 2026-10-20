@@ -1,6 +1,7 @@
 <script setup>
 import { useProjectStore } from "@/store/features/project/Project.js";
 import AvatarStack from "@/views/pages/project/project/AvatarStack.vue";
+import ProjectDependencies from "@/views/pages/project/project/ProjectDependencies.vue";
 import { daysUntil, describeChanges, eventOf, isClosedProject, projectHealth, shortDate } from "@/views/pages/project/project/projectDisplay.js";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
 import { avatarColor, formatDateTime, initials, timeAgo } from "@/views/pages/task/task/taskDisplay.js";
@@ -154,6 +155,7 @@ const saveDescription = (value, resolve, reject) =>
             </div>
           </VCardText>
         </VCard>
+        <ProjectDependencies :project="props.project" />
       </div>
 
       <div class="d-flex flex-column gap-3 min-w-0">
