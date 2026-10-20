@@ -193,9 +193,9 @@ final class WorkloadService
             ->whereIn('tasks.assignee_id', $ids)
             ->where(fn (Builder $q) => $q
                 ->where(fn (Builder $dated) => $dated
-                    ->whereRaw('COALESCE(tasks.start_date, tasks.due_date) <= ?', [$to->toDateString()])
-                    ->whereRaw('COALESCE(tasks.due_date, tasks.start_date) >= ?', [$from->toDateString()]))
-                ->orWhereRaw('COALESCE(tasks.due_date, tasks.start_date) < ?', [$today->toDateString()])
+                    ->whereRaw('DATE(COALESCE(tasks.start_date, tasks.due_date)) <= ?', [$to->toDateString()])
+                    ->whereRaw('DATE(COALESCE(tasks.due_date, tasks.start_date)) >= ?', [$from->toDateString()]))
+                ->orWhereRaw('DATE(COALESCE(tasks.due_date, tasks.start_date)) < ?', [$today->toDateString()])
                 ->orWhere(fn (Builder $undated) => $undated->whereNull('tasks.start_date')->whereNull('tasks.due_date')))
             ->get(['tasks.id', 'tasks.assignee_id', 'tasks.project_id', 'tasks.estimate_minutes', 'tasks.start_date', 'tasks.due_date'])
             ->groupBy('assignee_id');
@@ -410,8 +410,8 @@ final class WorkloadService
             ->open()
             ->dataFilter($filters)
             ->whereNull('tasks.assignee_id')
-            ->whereRaw('COALESCE(tasks.start_date, tasks.due_date) <= ?', [$to->toDateString()])
-            ->whereRaw('COALESCE(tasks.due_date, tasks.start_date) >= ?', [$from->toDateString()])
+            ->whereRaw('DATE(COALESCE(tasks.start_date, tasks.due_date)) <= ?', [$to->toDateString()])
+            ->whereRaw('DATE(COALESCE(tasks.due_date, tasks.start_date)) >= ?', [$from->toDateString()])
             ->toBase()
             ->selectRaw('count(*) as total, coalesce(sum(tasks.estimate_minutes), 0) as minutes')
             ->first();
