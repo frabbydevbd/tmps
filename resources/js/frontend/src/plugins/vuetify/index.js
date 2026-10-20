@@ -7,17 +7,26 @@ import { staticPrimaryColor, staticPrimaryDarkenColor, themes } from './theme'
 import { themeConfig } from '@themeConfig'
 
 // Styles
+import { cookieRef } from '@/@layouts/stores/config'
 import '@core/scss/template/libs/vuetify/index.scss'
 import 'vuetify/styles'
 
 export default function (app) {
-  // The design fixes the accent colour, so colours saved by the old theme
-  // customizer are ignored.
   const cookieThemeValues = {
     defaultTheme: resolveVuetifyTheme(themeConfig.app.theme),
     themes: {
-      light: { colors: { 'primary': staticPrimaryColor, 'primary-darken-1': staticPrimaryDarkenColor } },
-      dark: { colors: { 'primary': staticPrimaryColor, 'primary-darken-1': staticPrimaryDarkenColor } },
+      light: {
+        colors: {
+          'primary': cookieRef('lightThemePrimaryColor', staticPrimaryColor).value,
+          'primary-darken-1': cookieRef('lightThemePrimaryDarkenColor', staticPrimaryDarkenColor).value,
+        },
+      },
+      dark: {
+        colors: {
+          'primary': cookieRef('darkThemePrimaryColor', staticPrimaryColor).value,
+          'primary-darken-1': cookieRef('darkThemePrimaryDarkenColor', staticPrimaryDarkenColor).value,
+        },
+      },
     },
   }
 

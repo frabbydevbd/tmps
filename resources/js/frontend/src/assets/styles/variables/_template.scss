@@ -1,8 +1,7 @@
-// Design shell: flat full-width top bar and a narrower dark sidebar.
+// Design shell: flat full-width top bar.
 @forward "@core/scss/template/variables" with (
   $vertical-nav-navbar-style: "elevated" !default,
   $layout-vertical-nav-navbar-height: 52px !default,
   $layout-vertical-nav-navbar-is-contained: false !default,
-  $layout-vertical-nav-width: 236px !default,
   $vertical-nav-navbar-elevation: 0 !default
 );

@@ -1,15 +1,15 @@
 <script setup>
 import navItems from "@/navigation/vertical";
-import logoDark from "@images/logodark.png";
 
 // Components
 import AppBreadcrumb from "@/layouts/components/AppBreadcrumb.vue";
 import NavSearchBar from "@/layouts/components/NavSearchBar.vue";
-import SidebarUser from "@/layouts/components/SidebarUser.vue";
+import UserProfile from "@/layouts/components/UserProfile.vue";
 
 // @layouts plugin
 import { usePermissionStore } from "@/store/Permission";
 import { VerticalNavLayout } from "@layouts";
+import TheCustomizer from "@/@core/components/TheCustomizer.vue";
 
 const permissions = usePermissionStore();
 
@@ -84,25 +84,13 @@ const newItems = computed(() => {
   return [
     permission.task?.create && { title: "Task", icon: "tabler-checkbox", to: { name: "task-task", query: { new: "1" } } },
     permission.project?.create && { title: "Project", icon: "tabler-briefcase", to: { name: "project-project", query: { new: "1" } } },
+    permission.meeting?.create && { title: "Meeting", icon: "tabler-calendar-plus", to: { name: "meeting-meeting", query: { new: "1" } } },
   ].filter(Boolean);
 });
 </script>
 
 <template>
   <VerticalNavLayout :nav-items="permissionNavItems" class="app-shell">
-    <!-- 👉 Brand -->
-    <template #vertical-nav-header>
-      <RouterLink to="/" class="app-brand">
-        <img :src="logoDark" alt="Creative Business Group" class="app-brand__logo">
-        <span class="app-brand__caption">Work Management</span>
-      </RouterLink>
-    </template>
-
-    <!-- 👉 Signed-in user -->
-    <template #after-vertical-nav-items>
-      <SidebarUser />
-    </template>
-
     <!-- 👉 Top bar -->
     <template #navbar="{ toggleVerticalOverlayNavActive }">
       <div class="app-topbar">
@@ -137,10 +125,15 @@ const newItems = computed(() => {
             />
           </VList>
         </VMenu>
+
+        <UserProfile />
       </div>
     </template>
 
     <!-- 👉 Pages -->
     <slot />
+
+    <!-- 👉 Customizer -->
+    <TheCustomizer />
   </VerticalNavLayout>
 </template>
