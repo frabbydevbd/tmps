@@ -1,6 +1,7 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
 import { projectStatus, useProjectStore } from "@/store/features/project/Project.js";
+import ProjectCopyCard from "@/views/pages/project/project/ProjectCopyCard.vue";
 import ProjectStatusPill from "@/views/pages/project/project/ProjectStatusPill.vue";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 
@@ -168,6 +169,8 @@ const people = computed(() => [props.project.manager, ...(props.project.members 
           </div>
         </VCardText>
       </VCard>
+
+      <ProjectCopyCard :project="props.project" />
 
       <VCard v-if="canArchive" class="danger-zone">
         <VCardText>

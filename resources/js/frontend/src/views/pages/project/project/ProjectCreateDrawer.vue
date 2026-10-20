@@ -131,6 +131,24 @@ const summary = computed(() => {
             auto-grow
             :error-messages="form.errors.get('description')"
           />
+          <AppSelect
+            v-if="projectStore.templateOptions.length"
+            v-model="form.template_id"
+            label="Start from a template"
+            placeholder="Blank project"
+            clearable
+            :items="projectStore.templateOptions"
+            item-title="name"
+            item-value="id"
+            :error-messages="form.errors.get('template_id')"
+          >
+            <template #item="{ props: itemProps, item }">
+              <VListItem
+                v-bind="itemProps"
+                :subtitle="`${item.raw.counts.milestones} milestones · ${item.raw.counts.tasks} tasks${item.raw.counts.duration_days ? ` · ${item.raw.counts.duration_days} days` : ''}`"
+              />
+            </template>
+          </AppSelect>
           <VAlert variant="tonal" color="secondary" density="compact" icon="tabler-info-circle">
             The project code (like <span class="font-mono">PRJ-00012</span>) is assigned when it is created.
             Its company, branch and department come from the manager.
@@ -171,7 +189,10 @@ const summary = computed(() => {
                 :error-messages="form.errors.get('planned_start_date')"
               />
             </VCol>
-            <VCol cols="12" sm="6">
+            <VCol v-if="form.template_id" cols="12" sm="6" class="d-flex align-center">
+              <span class="text-body-2 text-medium-emphasis">The planned end and every milestone and task date follow the template from this start.</span>
+            </VCol>
+            <VCol v-else cols="12" sm="6">
               <AppDateTimePicker
                 v-model="form.planned_end_date"
                 label="Target end"

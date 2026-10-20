@@ -36,6 +36,8 @@ const emptyForm = {
   member_ids: [],
   planned_start_date: null,
   planned_end_date: null,
+  template_id: null,
+  request_id: null,
   lock_version: 0,
 };
 
@@ -84,6 +86,7 @@ export const useProjectStore = defineStore("ProjectStore", {
     milestones: [],
     isMilestonesLoading: false,
     deliverables: [],
+    templateOptions: [],
     knownEmployees: [],
     isDialogVisible: false,
     isLoading: false,
@@ -246,8 +249,19 @@ export const useProjectStore = defineStore("ProjectStore", {
 
     create() {
       this.form.reset();
+      this.form.request_id = crypto.randomUUID?.() ?? String(Date.now());
       this.knownEmployees = [];
       this.isDialogVisible = true;
+      this.fetchTemplateOptions();
+    },
+
+    async fetchTemplateOptions() {
+      try {
+        const { data } = await api.get("/project/active/project-templates");
+        this.templateOptions = data.data;
+      } catch {
+        this.templateOptions = [];
+      }
     },
 
     edit(project) {
@@ -257,9 +271,10 @@ export const useProjectStore = defineStore("ProjectStore", {
       this.isDialogVisible = true;
     },
 
+    /** A chosen template builds the project with its plan; the end date comes from it. */
     store() {
       return this.form
-        .post("/project/project", { showMessage: true })
+        .post(this.form.template_id ? "/project/project/from-template" : "/project/project", { showMessage: true })
         .then(({ data }) => {
           this.closeDialog();
           this.get();

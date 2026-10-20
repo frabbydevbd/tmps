@@ -48,6 +48,12 @@ export default [
     permission: "taskTemplate",
   },
   {
+    title: "Project Templates",
+    icon: { icon: "tabler-layout-board-split" },
+    to: { name: "project-project-template" },
+    permission: "projectTemplate",
+  },
+  {
     heading: "People",
     permission: ["employee"],
   },
