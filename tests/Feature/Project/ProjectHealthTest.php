@@ -105,12 +105,12 @@ test('ending soon with little done is at risk', function () {
 test('budget and upstream facts are rules too', function () {
     $atBudget = healthOf(['planned_end_date' => '2027-03-01', 'budget_amount' => 1000], ['percent' => 50], [], ['spent' => 1000]);
     $wayOver = healthOf(['planned_end_date' => '2027-03-01', 'budget_amount' => 1000], ['percent' => 50], [], ['spent' => 1200]);
-    $waiting = healthOf(['planned_end_date' => '2027-03-01'], ['percent' => 50], [], ['late_upstream' => ['PRJ-00009']]);
+    $waiting = healthOf(['planned_end_date' => '2027-03-01'], ['percent' => 50], [], ['late_upstream' => 1]);
 
     expect($atBudget['level'])->toBe('at_risk')
         ->and($wayOver['level'])->toBe('off_track')
         ->and($wayOver['reasons'][0]['message'])->toBe('Spending is more than 10% over the budget')
-        ->and($waiting['reasons'][0]['message'])->toBe('Depends on PRJ-00009, which is unfinished and past its planned end');
+        ->and($waiting['reasons'][0]['message'])->toBe('Waiting on 1 project that is unfinished and past the planned end');
 });
 
 test('thresholds come from configuration', function () {

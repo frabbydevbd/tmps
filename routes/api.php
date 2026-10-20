@@ -18,6 +18,7 @@ use App\Http\Controllers\v1\Organization\TeamController;
 use App\Http\Controllers\v1\Project\ProjectBudgetController;
 use App\Http\Controllers\v1\Project\ProjectController;
 use App\Http\Controllers\v1\Project\ProjectDeliverableController;
+use App\Http\Controllers\v1\Project\ProjectDependencyController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskAttachmentController;
@@ -114,6 +115,9 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
             Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
             Route::get('milestones', [ProjectMilestoneController::class, 'index'])->middleware('permission:project.access')->name('project.milestone.index');
+            Route::get('dependencies', [ProjectDependencyController::class, 'index'])->middleware('permission:project.access')->name('project.dependency.index');
+            Route::post('dependencies', [ProjectDependencyController::class, 'store'])->middleware('permission:project.edit')->name('project.dependency.store');
+            Route::delete('dependencies/{dependsOn}', [ProjectDependencyController::class, 'destroy'])->middleware('permission:project.edit')->whereNumber('dependsOn')->name('project.dependency.destroy');
             Route::get('budget', [ProjectBudgetController::class, 'show'])->middleware('permission:project-budget.access')->name('project.budget.show');
             Route::middleware('permission:project-budget.edit')->scopeBindings()->group(function () {
                 Route::put('budget', [ProjectBudgetController::class, 'update'])->name('project.budget.update');

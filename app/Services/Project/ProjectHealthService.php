@@ -40,7 +40,7 @@ final class ProjectHealthService
     /**
      * @param  array<string, int|null>  $taskStats  ProjectService::taskStats() row (with blocked and overdue_urgent)
      * @param  array<string, mixed>  $milestoneStats  ProjectService::milestoneStats() row
-     * @param  array{spent?: float|null, late_upstream?: array<int, string>, late_deliverables?: int}  $facts  budget spending, late upstream projects and late deliverables
+     * @param  array{spent?: float|null, late_upstream?: int, late_deliverables?: int}  $facts  budget spending, late upstream projects and late deliverables
      * @return array{level: string, label: string, version: int, reasons: array<int, array{code: string, severity: string, message: string}>}|null
      */
     public function evaluate(Project $project, array $taskStats, array $milestoneStats, array $facts = [], ?CarbonImmutable $today = null): ?array
@@ -77,8 +77,9 @@ final class ProjectHealthService
             $add('deliverable_late', self::AT_RISK, $plural($lateDeliverables, 'deliverable').' past the due date and not accepted');
         }
 
-        foreach ($facts['late_upstream'] ?? [] as $code) {
-            $add('upstream_late', self::AT_RISK, "Depends on {$code}, which is unfinished and past its planned end");
+        // A count only: the upstream project may be one the viewer cannot see.
+        if ($upstream = (int) ($facts['late_upstream'] ?? 0)) {
+            $add('upstream_late', self::AT_RISK, 'Waiting on '.$plural($upstream, 'project').' that '.($upstream === 1 ? 'is' : 'are').' unfinished and past the planned end');
         }
 
         $budget = $project->budget_amount !== null ? (float) $project->budget_amount : null;

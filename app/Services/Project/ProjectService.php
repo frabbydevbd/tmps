@@ -155,9 +155,12 @@ final class ProjectService
             ->selectRaw('project_id, SUM(amount) as spent')
             ->pluck('spent', 'project_id');
 
+        $lateUpstream = ProjectDependencyService::lateUpstreamCounts($ids);
+
         return collect($ids)->mapWithKeys(fn (int $id) => [$id => [
             'late_deliverables' => (int) ($lateDeliverables[$id] ?? 0),
             'spent' => (float) ($spent[$id] ?? 0),
+            'late_upstream' => (int) ($lateUpstream[$id] ?? 0),
         ]])->all();
     }
 
