@@ -166,11 +166,16 @@ const saveDescription = (value, resolve, reject) =>
           </VCardItem>
           <VDivider />
           <VList v-if="health" density="compact" class="py-1">
-            <VListItem v-for="reason in health.reasons" :key="reason">
+            <VListItem v-for="reason in health.details" :key="reason.code + reason.message">
               <template #prepend>
-                <VIcon :icon="health.level === 'on_track' ? 'tabler-circle-check' : 'tabler-alert-triangle'" :color="health.color" size="18" class="me-2" />
+                <VIcon
+                  :icon="reason.severity === 'on_track' ? 'tabler-circle-check' : reason.severity === 'off_track' ? 'tabler-alert-octagon' : 'tabler-alert-triangle'"
+                  :color="reason.severity === 'on_track' ? 'success' : reason.severity === 'off_track' ? 'error' : 'warning'"
+                  size="18"
+                  class="me-2"
+                />
               </template>
-              <VListItemTitle class="text-body-2 text-wrap">{{ reason }}</VListItemTitle>
+              <VListItemTitle class="text-body-2 text-wrap">{{ reason.message }}</VListItemTitle>
             </VListItem>
           </VList>
           <VCardText v-else class="text-body-2 text-medium-emphasis">

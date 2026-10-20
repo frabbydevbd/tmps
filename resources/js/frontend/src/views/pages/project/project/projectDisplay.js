@@ -29,40 +29,23 @@ export const daysUntil = (value) => {
   return Math.round((new Date(`${value}T00:00:00`) - today) / 86400000);
 };
 
+const HEALTH_COLORS = { on_track: "success", at_risk: "warning", off_track: "error" };
+
 /**
- * Project health from rules anyone can check, with the reasons that produced it:
- * - Off track: open and past its planned end.
- * - At risk: overdue or blocked tasks, an open milestone past its target date,
- *   or ending within 14 days with less than 70% done.
- * - On track: none of the above.
- * Closed and archived projects have no health.
+ * Project health as the server worked it out (rules in config/projects.php),
+ * with the reasons that produced it. Closed and archived projects have none.
  */
 export const projectHealth = (project) => {
-  if (!project || isClosedProject(project) || project.archived_at) return null;
-
-  const stats = project.task_stats ?? {};
-  const days = daysUntil(project.planned_end_date);
-  const reasons = [];
-  let level = "on_track";
-
-  if (days !== null && days < 0) {
-    level = "off_track";
-    reasons.push(`Past its planned end (${formatDate(project.planned_end_date)})`);
-  }
-  if (stats.overdue) reasons.push(`${stats.overdue} overdue task${stats.overdue === 1 ? "" : "s"}`);
-  if (stats.blocked) reasons.push(`${stats.blocked} blocked task${stats.blocked === 1 ? "" : "s"}`);
-  const lateMilestones = project.milestone_stats?.overdue ?? 0;
-  if (lateMilestones) reasons.push(`${lateMilestones} milestone${lateMilestones === 1 ? "" : "s"} past the target date`);
-  if (days !== null && days >= 0 && days <= 14 && (stats.percent ?? 0) < 70) {
-    reasons.push(`Ends in ${days} day${days === 1 ? "" : "s"} with ${stats.percent ?? 0}% done`);
-  }
-  if (level === "on_track" && reasons.length) level = "at_risk";
+  const health = project?.health;
+  if (!health) return null;
 
   return {
-    on_track: { level, label: "On track", color: "success", reasons: reasons.length ? reasons : ["No overdue or blocked tasks and the schedule holds"] },
-    at_risk: { level, label: "At risk", color: "warning", reasons },
-    off_track: { level, label: "Off track", color: "error", reasons },
-  }[level];
+    level: health.level,
+    label: health.label,
+    color: HEALTH_COLORS[health.level] ?? "secondary",
+    reasons: (health.reasons ?? []).map((reason) => reason.message),
+    details: health.reasons ?? [],
+  };
 };
 
 // Activity ------------------------------------------------------------------
