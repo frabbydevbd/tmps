@@ -113,6 +113,22 @@ class MeetingResource extends JsonResource
                 'duration_minutes' => $item->duration_minutes,
             ])),
             'agenda_minutes' => $this->when($agendaMinutes !== null, $agendaMinutes),
+            'agenda_version' => $this->agenda_version,
+            'preparation' => $this->whenLoaded('preparationItems', fn () => $this->preparationItems->map(fn ($item) => [
+                'id' => $item->id,
+                'title' => $item->title,
+                'owner_id' => $item->owner_id,
+                'owner' => $person($item->owner),
+                'is_required' => $item->is_required,
+                'is_done' => $item->is_done,
+                'done_at' => $item->done_at,
+                'doneBy' => $item->doneBy ? new CreatedOrUpdatedByResource($item->doneBy) : null,
+                // The owner may tick their own item even without running the meeting.
+                'can_tick' => ($this->resource->abilities['manage'] ?? false)
+                    || ($employeeId && $item->owner_id === $employeeId && ! $this->resource->isCancelled()),
+            ])->values()),
+            'readiness' => $this->when($this->resource->relationLoaded('preparationItems'), fn () => $this->resource->readiness),
+            'carry_forward_count' => $this->when($this->resource->carryForwardCount !== null, fn () => $this->resource->carryForwardCount),
             'agenda_overrun_minutes' => $this->when($agendaMinutes !== null, fn () => max(0, $agendaMinutes - $this->resource->durationMinutes())),
             'action_items' => $this->whenLoaded('actionItems', fn () => $this->actionItems->map(fn ($item) => [
                 'id' => $item->id,
@@ -121,6 +137,15 @@ class MeetingResource extends JsonResource
                 'assignee' => $person($item->assignee),
                 'due_date' => $item->due_date?->toDateString(),
                 'converted_at' => $item->converted_at,
+                'carried_from' => $item->relationLoaded('carriedFrom') && $item->carriedFrom?->meeting ? [
+                    'meeting_id' => $item->carriedFrom->meeting->id,
+                    'meeting_code' => $item->carriedFrom->meeting->code,
+                    'starts_at' => $item->carriedFrom->meeting->starts_at->toIso8601String(),
+                ] : null,
+                'carried_to' => $item->relationLoaded('carriedTo') ? $item->carriedTo->map(fn ($copy) => [
+                    'meeting_id' => $copy->meeting?->id,
+                    'meeting_code' => $copy->meeting?->code,
+                ])->values() : [],
                 'task' => $item->task ? [
                     'id' => $item->task->id,
                     'code' => $item->task->code,

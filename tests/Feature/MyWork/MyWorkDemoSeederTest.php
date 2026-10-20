@@ -45,7 +45,8 @@ test('the developer demo login has a meeting record in My Work', function () {
 
     expect($record['upcoming'])->not->toBeEmpty()
         ->and($record['totals']['attended'])->toBeGreaterThanOrEqual(1)
-        ->and(collect($record['action_items'])->pluck('title')->all())->toBe(['Add CI failure alerts to the team channel'])
+        // Plus the standup item the meeting preparation demo leaves open.
+        ->and(collect($record['action_items'])->pluck('title')->sort()->values()->all())->toBe(['Add CI failure alerts to the team channel', 'Unblock the staging deploy pipeline'])
         ->and($history['totals']['meetings'])->toBeGreaterThanOrEqual(1);
 });
 

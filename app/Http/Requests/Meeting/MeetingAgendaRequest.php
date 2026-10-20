@@ -30,6 +30,9 @@ class MeetingAgendaRequest extends FormRequest
             'items.*.description' => 'nullable|string|max:5000',
             'items.*.owner_id' => ['nullable', 'integer', Rule::exists('employees', 'id')],
             'items.*.duration_minutes' => 'nullable|integer|min:1|max:600',
+            // The agenda version the editor started from; a newer one on the server refuses the save.
+            'base_version' => 'nullable|integer|min:0',
+            'note' => 'nullable|string|max:255',
         ];
     }
 

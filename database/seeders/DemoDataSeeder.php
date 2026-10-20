@@ -25,6 +25,7 @@ class DemoDataSeeder extends Seeder
             TimeEntryDemoSeeder::class,
             MyWorkDemoSeeder::class,
             MeetingDemoSeeder::class,
+            MeetingPreparationDemoSeeder::class,
             CollaborationDemoSeeder::class,
             PortfolioDemoSeeder::class,
         ]);

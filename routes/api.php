@@ -8,6 +8,7 @@ use App\Http\Controllers\v1\Configaration\GenderController;
 use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
 use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
 use App\Http\Controllers\v1\Meeting\MeetingController;
+use App\Http\Controllers\v1\Meeting\MeetingPreparationController;
 use App\Http\Controllers\v1\MyWork\MyWorkController;
 use App\Http\Controllers\v1\Notification\NotificationController;
 use App\Http\Controllers\v1\Organization\BranchController;
@@ -254,6 +255,17 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('attendance', [MeetingController::class, 'attendance'])->middleware('permission:meeting.edit')->name('meeting.attendance');
             Route::put('agenda', [MeetingController::class, 'agenda'])->middleware('permission:meeting.edit')->name('meeting.agenda');
             Route::get('activities', [MeetingController::class, 'activities'])->middleware('permission:meeting.access')->name('meeting.activities');
+            Route::get('agenda/versions', [MeetingPreparationController::class, 'agendaVersions'])->middleware('permission:meeting.access')->name('meeting.agenda.versions');
+            Route::post('agenda/versions/{version}/restore', [MeetingPreparationController::class, 'restoreAgendaVersion'])->middleware('permission:meeting.edit')->whereNumber('version')->name('meeting.agenda.restore');
+            // Owners tick their own checklist items; the service checks who may change what.
+            Route::put('preparation-items/{preparationItem}', [MeetingPreparationController::class, 'updateItem'])->middleware('permission:meeting.access')->scopeBindings()->name('meeting.prep.update');
+            Route::middleware('permission:meeting.edit')->scopeBindings()->group(function () {
+                Route::post('preparation-items', [MeetingPreparationController::class, 'storeItem'])->name('meeting.prep.store');
+                Route::post('preparation-items/reorder', [MeetingPreparationController::class, 'reorderItems'])->name('meeting.prep.reorder');
+                Route::delete('preparation-items/{preparationItem}', [MeetingPreparationController::class, 'destroyItem'])->name('meeting.prep.destroy');
+                Route::get('carry-forward', [MeetingPreparationController::class, 'carryForwardCandidates'])->name('meeting.carry-forward.index');
+                Route::post('carry-forward', [MeetingPreparationController::class, 'carryForward'])->name('meeting.carry-forward.store');
+            });
 
             Route::middleware('permission:meeting.edit')->scopeBindings()->group(function () {
                 Route::post('action-items', [MeetingActionItemController::class, 'store'])->name('meeting.action-item.store');

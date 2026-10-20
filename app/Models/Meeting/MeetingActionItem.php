@@ -7,6 +7,7 @@ use App\Models\Task\Task;
 use App\Traits\TracksUserActions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MeetingActionItem extends Model
 {
@@ -27,6 +28,7 @@ class MeetingActionItem extends Model
             'task_id' => 'integer',
             'due_date' => 'date',
             'converted_at' => 'datetime',
+            'carried_from_id' => 'integer',
         ];
     }
 
@@ -46,6 +48,22 @@ class MeetingActionItem extends Model
     public function task(): BelongsTo
     {
         return $this->belongsTo(Task::class)->withoutGlobalScopes();
+    }
+
+    /**
+     * The earlier occurrence's item this one continues.
+     */
+    public function carriedFrom(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'carried_from_id');
+    }
+
+    /**
+     * Copies of this item in later occurrences.
+     */
+    public function carriedTo(): HasMany
+    {
+        return $this->hasMany(self::class, 'carried_from_id');
     }
 
     public function isConverted(): bool

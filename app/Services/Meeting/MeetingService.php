@@ -326,8 +326,15 @@ final class MeetingService
             'actionItems.assignee:id,name,code,image',
             'actionItems.task:id,code,title,task_status_id,due_date,assignee_id,archived_at',
             'actionItems.task.status:id,name,color,category',
+            'actionItems.carriedFrom.meeting:id,code,starts_at',
+            'actionItems.carriedTo.meeting:id,code,starts_at',
+            'preparationItems.owner:id,name,code,image',
+            'preparationItems.doneBy:id,name,image,email',
         ]);
         $this->addAbilities(new Collection([$meeting]));
+        $preparation = app(MeetingPreparationService::class);
+        $meeting->readiness = $preparation->readiness($meeting);
+        $meeting->carryForwardCount = ($meeting->abilities['manage'] ?? false) ? $preparation->carryForwardCount($meeting) : null;
         $taskIds = $meeting->actionItems->pluck('task_id')->filter()->all();
         $meeting->visibleTaskIds = $taskIds ? Task::accessible()->whereIn('tasks.id', $taskIds)->pluck('tasks.id')->all() : [];
 

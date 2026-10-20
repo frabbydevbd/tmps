@@ -87,6 +87,19 @@ class Meeting extends Model
      */
     public ?array $visibleTaskIds = null;
 
+    /**
+     * Readiness worked out from the preparation rules, computed for the detail response only.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $readiness = null;
+
+    /**
+     * Unresolved action items of the previous occurrence not yet carried here,
+     * computed for people who run the meeting.
+     */
+    public ?int $carryForwardCount = null;
+
     protected function casts(): array
     {
         return [
@@ -106,6 +119,7 @@ class Meeting extends Model
             'conference_synced_at' => 'datetime',
             'calendar_synced_at' => 'datetime',
             'lock_version' => 'integer',
+            'agenda_version' => 'integer',
         ];
     }
 
@@ -152,6 +166,16 @@ class Meeting extends Model
     public function actionItems(): HasMany
     {
         return $this->hasMany(MeetingActionItem::class)->orderBy('id');
+    }
+
+    public function preparationItems(): HasMany
+    {
+        return $this->hasMany(MeetingPreparationItem::class)->orderBy('position')->orderBy('id');
+    }
+
+    public function agendaVersions(): HasMany
+    {
+        return $this->hasMany(MeetingAgendaVersion::class);
     }
 
     public function activities(): HasMany
