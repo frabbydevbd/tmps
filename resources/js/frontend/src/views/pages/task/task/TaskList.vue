@@ -31,6 +31,8 @@ import { useDisplay } from "vuetify";
 const props = defineProps({
   // Shows only this project's tasks; new top-level tasks join the project.
   projectId: { type: Number, default: null },
+  // Shows one layout without the switcher (a project's Board, Tasks or Timeline tab).
+  layoutLock: { type: String, default: null },
 });
 
 const { smAndDown, width: viewportWidth } = useDisplay();
@@ -50,6 +52,19 @@ if (props.projectId) {
   search.project_id = props.projectId;
   taskStore.contextProjectId = props.projectId;
 }
+// A locked layout is not saved, so the Tasks page keeps the user's own choice.
+const unlockedLayout = taskStore.layout;
+if (props.layoutLock) taskStore.layout = props.layoutLock;
+// Restored before unmount so a tab's next list, set up right after, is not overwritten.
+onBeforeUnmount(() => {
+  if (props.layoutLock) taskStore.layout = unlockedLayout;
+});
+watch(
+  () => props.layoutLock,
+  (value) => {
+    if (value) taskStore.layout = value;
+  },
+);
 
 const taskStatusStore = useTaskStatusStore();
 const statuses = computed(() => taskStatusStore.getActiveTaskStatuses);
@@ -212,7 +227,7 @@ watch(
   () => taskStore.layout,
   (value) => {
     taskStore.load();
-    if (route.query.view !== value) router.replace({ query: { ...route.query, view: value === "list" ? undefined : value } });
+    if (!props.layoutLock && route.query.view !== value) router.replace({ query: { ...route.query, view: value === "list" ? undefined : value } });
   },
 );
 
@@ -321,7 +336,7 @@ onMounted(() => {
   if (route.query.tag) {
     search.tag = String(route.query.tag);
   }
-  if (TASK_LAYOUTS.some((item) => item.value === route.query.view)) {
+  if (!props.layoutLock && TASK_LAYOUTS.some((item) => item.value === route.query.view)) {
     taskStore.setLayout(route.query.view);
   }
   // "New → Task" in the top bar lands here with ?new=1.
@@ -381,7 +396,7 @@ onBeforeUnmount(() => {
       <h3 class="section-title">Tasks</h3>
       <span class="text-body-2 text-medium-emphasis">{{ headerSummary }}</span>
       <VSpacer />
-      <div class="segmented" role="group" aria-label="Layout">
+      <div v-if="!props.layoutLock" class="segmented" role="group" aria-label="Layout">
         <button
           v-for="item in TASK_LAYOUTS"
           :key="item.value"
@@ -701,6 +716,12 @@ onBeforeUnmount(() => {
 .task-table :deep(th),
 .task-table :deep(td) {
   padding-inline: 10px !important;
+}
+
+/* One line per task with tight vertical spacing. */
+.task-table :deep(tbody > tr > td) {
+  block-size: 40px !important;
+  padding-block: 4px !important;
 }
 
 /* Laptop widths drop the progress column so the actions stay on screen. */

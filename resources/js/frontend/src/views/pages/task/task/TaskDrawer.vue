@@ -104,6 +104,7 @@ onBeforeUnmount(() => taskStore.closeDrawer());
   <VNavigationDrawer
     v-model="isOpen"
     temporary
+    disable-route-watcher
     location="end"
     :width="smAndDown ? viewportWidth : 620"
     class="task-drawer"

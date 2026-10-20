@@ -1,11 +1,14 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
-import { PROJECT_STATUSES, projectStatus, useProjectStore } from "@/store/features/project/Project.js";
+import { PROJECT_STATUSES, useProjectStore } from "@/store/features/project/Project.js";
 import { useCommonStore } from "@/store/Common.js";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
-import ProjectForm from "@/views/pages/project/project/ProjectForm.vue";
-import ProjectProgress from "@/views/pages/project/project/ProjectProgress.vue";
-import { avatarColor, dueHint, formatDate, initials } from "@/views/pages/task/task/taskDisplay.js";
+import AvatarStack from "@/views/pages/project/project/AvatarStack.vue";
+import ProjectCreateDrawer from "@/views/pages/project/project/ProjectCreateDrawer.vue";
+import ProjectHealthPill from "@/views/pages/project/project/ProjectHealthPill.vue";
+import ProjectStatusPill from "@/views/pages/project/project/ProjectStatusPill.vue";
+import { badgeStyle, badgeText, endHint, shortDate } from "@/views/pages/project/project/projectDisplay.js";
+import { avatarColor, formatDate, initials } from "@/views/pages/task/task/taskDisplay.js";
 import { useDisplay } from "vuetify";
 
 const { smAndDown } = useDisplay();
@@ -86,7 +89,6 @@ watch(layout, (value) => {
 
 const statusFacetItems = PROJECT_STATUSES.map((status) => ({ value: status.value, title: status.title }));
 const departmentItems = computed(() => departments.value.map((department) => ({ value: department.id, title: department.name })));
-const sortTitle = computed(() => sortOptions.find((option) => option.value === sort.value)?.title);
 
 const summary = computed(() => {
   const total = projects.value?.meta?.total;
@@ -98,14 +100,25 @@ const summary = computed(() => {
     .join(" · ");
 });
 
-// Tinted code badge colour per project, stable across visits.
-const BADGE_COLORS = ["#5B4BE0", "#C2703A", "#2E7D8B", "#8B4A9C", "#2F7D52", "#3E6FB0", "#B0453E", "#6B6F2E"];
-const badgeStyle = (project) => {
-  const color = BADGE_COLORS[project.id % BADGE_COLORS.length];
+// Column headers sort ascending, then descending, then back to the default.
+const sortColumns = { name: "name", status: "status", due: "planned_end_date" };
+const sortState = (column) => {
+  const [field, direction] = (sort.value ?? "").split(":");
 
-  return { background: `${color}1A`, color };
+  return field === sortColumns[column] ? direction : null;
 };
-const statusPillClass = (project) => `status-pill status-pill--${project.status?.value ?? "planning"}`;
+const toggleSort = (column) => {
+  const field = sortColumns[column];
+  const direction = sortState(column);
+  sort.value = direction === "asc" ? `${field}:desc` : direction === "desc" ? null : `${field}:asc`;
+};
+const sortIcon = (column) => ({ asc: "tabler-arrow-up", desc: "tabler-arrow-down" })[sortState(column)] ?? null;
+const sortTitle = computed(
+  () => sortOptions.find((option) => option.value === sort.value)?.title
+    ?? `${Object.keys(sortColumns).find((column) => sortState(column))} (${sort.value?.endsWith("asc") ? "ascending" : "descending"})`,
+);
+
+const peopleOf = (project) => [project.manager, ...(project.members ?? [])].filter(Boolean);
 
 const emptyState = computed(() => {
   if (hasFilters.value) return ["No projects match these filters", "Try removing a filter or searching for something else."];
@@ -130,12 +143,7 @@ watch(
   () => searchLater(),
 );
 
-const endHint = (project) =>
-  dueHint({ due_date: project.planned_end_date, status: { category: ["completed", "cancelled"].includes(project.status?.value) ? "done" : "open" } });
-
-const openProject = (project) => router.push({ name: "project-project-id", params: { id: project.id } });
-
-const afterCreate = (project) => openProject(project);
+const openProject = (project, tab) => router.push({ name: "project-project-id", params: { id: project.id }, query: tab ? { tab } : {} });
 
 onMounted(() => {
   commonStore.fetchActiveDepartments();
@@ -146,8 +154,6 @@ onMounted(() => {
     router.replace({ query: { ...route.query, new: undefined } });
   }
 });
-
-const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 </script>
 
 <template>
@@ -271,30 +277,35 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
         class="project-card"
         :to="{ name: 'project-project-id', params: { id: project.id } }"
       >
-        <VCardText class="pa-4">
-          <div class="d-flex align-start gap-3 mb-3">
-            <span class="code-badge" :style="badgeStyle(project)">{{ project.code?.slice(-3) }}</span>
+        <VCardText class="pa-4 d-flex flex-column gap-3 h-100">
+          <div class="d-flex align-start gap-3">
+            <span class="code-badge" :style="badgeStyle(project)">{{ badgeText(project) }}</span>
             <div class="min-w-0 flex-grow-1">
-              <div class="font-weight-semibold text-high-emphasis text-truncate" :title="project.name">{{ project.name }}</div>
-              <div class="text-caption text-medium-emphasis">
-                <span class="font-mono">{{ project.code }}</span>
-                <template v-if="project.department"> · {{ project.department.name }}</template>
+              <div class="card-title text-high-emphasis text-truncate" :title="project.name">{{ project.name }}</div>
+              <div class="text-caption text-medium-emphasis text-truncate">
+                {{ [project.department?.name, project.manager?.name].filter(Boolean).join(" · ") }}
               </div>
             </div>
-            <span :class="statusPillClass(project)">{{ project.status?.label }}</span>
+            <ProjectStatusPill :status="project.status" />
           </div>
-          <ProjectProgress :stats="project.task_stats" compact class="mb-3" />
-          <div class="d-flex align-center gap-2 text-body-2">
-            <template v-if="project.manager">
-              <VAvatar :color="avatarColor(project.manager.id)" variant="tonal" size="24">
-                <span class="avatar-initials">{{ initials(project.manager.name) }}</span>
-              </VAvatar>
-              <span class="text-truncate">{{ project.manager.name }}</span>
-            </template>
+          <p class="blurb text-body-2 text-medium-emphasis mb-0">{{ project.description || "No description yet." }}</p>
+          <div class="mt-auto">
+            <div class="d-flex align-baseline gap-2 mb-1">
+              <span class="card-percent">{{ project.task_stats?.percent ?? "—" }}<template v-if="project.task_stats?.percent !== null">%</template></span>
+              <span class="text-caption text-medium-emphasis">
+                {{ project.task_stats?.done ?? 0 }}/{{ (project.task_stats?.total ?? 0) - (project.task_stats?.cancelled ?? 0) }} tasks
+                <template v-if="project.task_stats?.overdue"> · {{ project.task_stats.overdue }} overdue</template>
+              </span>
+            </div>
+            <VProgressLinear :model-value="project.task_stats?.percent ?? 0" :color="project.task_stats?.percent >= 100 ? 'success' : 'primary'" height="6" rounded />
+          </div>
+          <div class="card-footer d-flex align-center gap-2 pt-3">
+            <AvatarStack :people="peopleOf(project)" />
             <VSpacer />
             <span v-if="project.planned_end_date" class="due-pill" :class="endHint(project) ? `due-pill--${endHint(project).color}` : null">
               {{ shortDate(project.planned_end_date) }}
             </span>
+            <ProjectHealthPill :project="project" />
           </div>
         </VCardText>
       </VCard>
@@ -305,32 +316,39 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
       <VTable class="project-table text-no-wrap">
         <thead>
           <tr>
-            <th>Project</th>
-            <th>Status</th>
+            <th class="sortable" @click="toggleSort('name')">
+              Project <VIcon v-if="sortIcon('name')" :icon="sortIcon('name')" size="12" />
+            </th>
+            <th class="sortable" @click="toggleSort('status')">
+              Status <VIcon v-if="sortIcon('status')" :icon="sortIcon('status')" size="12" />
+            </th>
             <th>Manager</th>
             <th class="col-department">Department</th>
             <th style="min-inline-size: 11rem">Progress</th>
-            <th class="text-end">Due date</th>
+            <th class="text-end sortable" @click="toggleSort('due')">
+              Due <VIcon v-if="sortIcon('due')" :icon="sortIcon('due')" size="12" />
+            </th>
+            <th class="col-team">Team</th>
+            <th class="text-end">Health</th>
             <th aria-label="Actions" />
           </tr>
         </thead>
         <tbody>
           <tr v-for="project in projects.data" :key="project.id" class="project-row" @click="openProject(project)">
-            <td class="py-2 title-cell">
+            <td class="title-cell">
               <div class="d-flex align-center gap-3">
-                <span class="code-badge" :style="badgeStyle(project)">{{ project.code?.slice(-3) }}</span>
+                <span class="code-badge" :style="badgeStyle(project)">{{ badgeText(project) }}</span>
                 <div class="min-w-0">
                   <div class="font-weight-semibold text-high-emphasis text-truncate" :title="project.name">{{ project.name }}</div>
                   <div class="text-caption text-medium-emphasis">
                     <span class="font-mono">{{ project.code }}</span>
                     · {{ project.task_stats?.open ?? 0 }} open task{{ project.task_stats?.open === 1 ? "" : "s" }}
-                    <template v-if="project.members_count"> · {{ project.members_count + 1 }} people</template>
                     <VChip v-if="project.archived_at" size="x-small" variant="outlined" class="ms-1">Archived</VChip>
                   </div>
                 </div>
               </div>
             </td>
-            <td><span :class="statusPillClass(project)">{{ project.status?.label }}</span></td>
+            <td><ProjectStatusPill :status="project.status" /></td>
             <td>
               <div v-if="project.manager" class="d-flex align-center gap-2">
                 <VAvatar :color="avatarColor(project.manager.id)" variant="tonal" size="24">
@@ -340,7 +358,23 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
               </div>
             </td>
             <td class="col-department text-medium-emphasis">{{ project.department?.name ?? "—" }}</td>
-            <td><ProjectProgress :stats="project.task_stats" compact /></td>
+            <td>
+              <div v-if="project.task_stats?.total" class="d-flex align-center gap-2 progress-cell">
+                <VProgressLinear
+                  :model-value="project.task_stats.percent ?? 0"
+                  :color="project.task_stats.percent >= 100 ? 'success' : project.task_stats.overdue ? 'warning' : 'primary'"
+                  height="5"
+                  rounded
+                />
+                <span class="font-mono text-caption progress-cell__value">{{ project.task_stats.percent ?? 0 }}%</span>
+                <VTooltip activator="parent" location="top">
+                  {{ project.task_stats.done }} of {{ project.task_stats.total - project.task_stats.cancelled }} done
+                  <template v-if="project.task_stats.overdue"> · {{ project.task_stats.overdue }} overdue</template>
+                  <template v-if="project.task_stats.blocked"> · {{ project.task_stats.blocked }} blocked</template>
+                </VTooltip>
+              </div>
+              <span v-else class="text-disabled text-body-2">No tasks yet</span>
+            </td>
             <td class="text-end">
               <span v-if="project.planned_end_date" class="due-pill" :class="endHint(project) ? `due-pill--${endHint(project).color}` : null">
                 {{ shortDate(project.planned_end_date) }}
@@ -348,6 +382,8 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
               </span>
               <span v-else class="text-disabled">Not set</span>
             </td>
+            <td class="col-team"><AvatarStack :people="peopleOf(project)" /></td>
+            <td class="text-end"><ProjectHealthPill :project="project" /></td>
             <td class="text-end pe-2" @click.stop>
               <VMenu location="bottom end">
                 <template #activator="{ props: menuProps }">
@@ -356,12 +392,13 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
                   </IconBtn>
                 </template>
                 <VList density="compact" min-width="160">
-                  <VListItem prepend-icon="tabler-arrow-right" title="Open" :to="{ name: 'project-project-id', params: { id: project.id } }" />
+                  <VListItem prepend-icon="tabler-arrow-right" title="Open" @click="openProject(project)" />
+                  <VListItem prepend-icon="tabler-users" title="Members" @click="openProject(project, 'members')" />
                   <VListItem
                     v-if="projectPermission?.edit && project.abilities?.manage && !project.archived_at"
-                    prepend-icon="tabler-pencil"
-                    title="Edit"
-                    @click="projectStore.fetchProject(project.id).then(() => projectStore.edit(projectStore.project))"
+                    prepend-icon="tabler-settings"
+                    title="Settings"
+                    @click="openProject(project, 'settings')"
                   />
                 </VList>
               </VMenu>
@@ -369,6 +406,11 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
           </tr>
         </tbody>
       </VTable>
+      <div class="table-footer d-flex align-center gap-3 px-4 py-2 text-body-2 text-medium-emphasis">
+        <span>{{ summary }}</span>
+        <VSpacer />
+        <span class="font-mono text-caption">Page {{ projects.meta?.current_page ?? 1 }} of {{ projects.meta?.last_page ?? 1 }}</span>
+      </div>
     </VCard>
 
     <TablePagination
@@ -380,7 +422,7 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
       :total-items="projects.meta.total"
       @update:page="getProjects"
     />
-    <ProjectForm @saved="(project, { created }) => created && afterCreate(project)" />
+    <ProjectCreateDrawer @created="openProject" />
   </div>
 </template>
 
@@ -392,6 +434,58 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
 
 .project-row {
   cursor: pointer;
+}
+
+.project-table :deep(tbody > tr > td) {
+  block-size: 52px !important;
+}
+
+.progress-cell {
+  min-inline-size: 9rem;
+}
+
+.progress-cell__value {
+  inline-size: 2.5rem;
+  text-align: end;
+}
+
+.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sortable:hover {
+  color: rgba(var(--v-theme-on-surface), 0.85) !important;
+}
+
+.table-footer {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.07);
+  background: rgba(var(--v-theme-on-surface), 0.02);
+}
+
+.card-title {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.card-percent {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.blurb {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.5;
+  min-block-size: 3em;
+}
+
+.card-footer {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.07);
 }
 
 .title-cell {
@@ -414,51 +508,6 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
 .avatar-initials {
   font-size: 10px;
   font-weight: 600;
-}
-
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 20px;
-  font-size: 11px;
-  font-weight: 600;
-  gap: 5px;
-  padding-block: 2px;
-  padding-inline: 8px;
-  white-space: nowrap;
-}
-
-.status-pill::before {
-  border-radius: 50%;
-  background: currentcolor;
-  block-size: 6px;
-  content: "";
-  inline-size: 6px;
-}
-
-.status-pill--planning {
-  background: #ebedfb;
-  color: #2f4fcf;
-}
-
-.status-pill--active {
-  background: #e9f4ed;
-  color: #1f6340;
-}
-
-.status-pill--on_hold {
-  background: #fbf2e4;
-  color: #8a5a12;
-}
-
-.status-pill--completed {
-  background: #f0efeb;
-  color: #5a5b63;
-}
-
-.status-pill--cancelled {
-  background: #fbeae8;
-  color: #a6362f;
 }
 
 .due-pill {
@@ -510,6 +559,12 @@ const shortDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString(un
 
 @media (max-width: 1279px) {
   .col-department {
+    display: none;
+  }
+}
+
+@media (max-width: 1439px) {
+  .col-team {
     display: none;
   }
 }

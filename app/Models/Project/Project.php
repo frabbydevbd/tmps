@@ -69,6 +69,13 @@ class Project extends Model
      */
     public ?array $taskStats = null;
 
+    /**
+     * Task figures per assignee, computed for the detail response only.
+     *
+     * @var array<int, array<string, int>>|null
+     */
+    public ?array $memberStats = null;
+
     protected function casts(): array
     {
         return [

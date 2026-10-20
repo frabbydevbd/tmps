@@ -125,6 +125,12 @@ export const useProjectStore = defineStore("ProjectStore", {
       this.activities = data;
     },
 
+    async loadMoreActivities(id) {
+      const page = (this.activities.meta?.current_page ?? 1) + 1;
+      const { data } = await api.get(`/project/project/${id}/activities`, { paginate: 50, page });
+      this.activities = { ...data, data: [...this.activities.data, ...data.data] };
+    },
+
     async refreshProject() {
       if (!this.project) return;
       await this.fetchProject(this.project.id);

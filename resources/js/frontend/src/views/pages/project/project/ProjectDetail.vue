@@ -1,115 +1,97 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
 import { projectStatus, useProjectStore } from "@/store/features/project/Project.js";
-import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
-import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
+import { useTaskStore } from "@/store/features/task/Task.js";
+import AvatarStack from "@/views/pages/project/project/AvatarStack.vue";
+import MeetingList from "@/views/pages/meeting/meeting/MeetingList.vue";
+import ProjectActivity from "@/views/pages/project/project/ProjectActivity.vue";
+import ProjectHealthPill from "@/views/pages/project/project/ProjectHealthPill.vue";
+import ProjectMembers from "@/views/pages/project/project/ProjectMembers.vue";
+import ProjectOverview from "@/views/pages/project/project/ProjectOverview.vue";
+import ProjectSettings from "@/views/pages/project/project/ProjectSettings.vue";
+import ProjectStatusPill from "@/views/pages/project/project/ProjectStatusPill.vue";
+import { badgeStyle, badgeText, shortDate } from "@/views/pages/project/project/projectDisplay.js";
 import TaskList from "@/views/pages/task/task/TaskList.vue";
-import ProjectForm from "@/views/pages/project/project/ProjectForm.vue";
-import ProjectProgress from "@/views/pages/project/project/ProjectProgress.vue";
-import {
-  avatarColor,
-  dueHint,
-  formatDate,
-  formatDateTime,
-  initials,
-  timeAgo,
-} from "@/views/pages/task/task/taskDisplay.js";
+import { timeAgo } from "@/views/pages/task/task/taskDisplay.js";
 
 const props = defineProps({
   projectId: { type: [String, Number], required: true },
 });
 
+const route = useRoute();
+const router = useRouter();
 const permission = usePermissionStore();
 const projectPermission = computed(() => permission.getPermission.project);
+const taskPermission = computed(() => permission.getPermission.task);
+const meetingPermission = computed(() => permission.getPermission.meeting);
 
 const projectStore = useProjectStore();
+const taskStore = useTaskStore();
 const project = computed(() => projectStore.project);
 
 // Breadcrumb: "… / {name}  CODE".
 const { setPageCrumb } = usePageCrumb();
 watch(project, (value) => setPageCrumb(value?.name, value?.code), { immediate: true });
-const activities = computed(() => projectStore.activities);
 const notFound = ref(false);
 
 const isArchived = computed(() => !!project.value?.archived_at);
-const canEdit = computed(() => projectPermission.value?.edit && project.value?.abilities?.manage && !isArchived.value);
-const status = computed(() => projectStatus(project.value?.status?.value));
-const endHint = computed(() =>
-  project.value
-    ? dueHint({ due_date: project.value.planned_end_date, status: { category: ["completed", "cancelled"].includes(project.value.status?.value) ? "done" : "open" } })
-    : null,
-);
+const canEdit = computed(() => !!(projectPermission.value?.edit && project.value?.abilities?.manage && !isArchived.value));
+const canAddTask = computed(() => taskPermission.value?.create && !isArchived.value && !["completed", "cancelled"].includes(project.value?.status?.value));
 const people = computed(() => [project.value?.manager, ...(project.value?.members ?? [])].filter(Boolean));
+const stats = computed(() => project.value?.task_stats ?? {});
 
-const FIGURES = [
-  { key: "open", label: "Open", icon: "tabler-circle-dashed", color: "secondary" },
-  { key: "in_progress", label: "In progress", icon: "tabler-progress", color: "info" },
-  { key: "done", label: "Done", icon: "tabler-circle-check", color: "success" },
-  { key: "overdue", label: "Overdue", icon: "tabler-alarm", color: "error" },
-  { key: "blocked", label: "Blocked", icon: "tabler-lock", color: "warning" },
-  { key: "cancelled", label: "Cancelled", icon: "tabler-circle-x", color: "secondary" },
-];
+// Task tabs show the project's tasks in one layout each.
+const TASK_TABS = { board: "board", tasks: "list", timeline: "timeline" };
+const tabs = computed(() => [
+  { value: "overview", title: "Overview" },
+  { value: "board", title: "Board" },
+  { value: "tasks", title: "Tasks" },
+  { value: "timeline", title: "Timeline" },
+  ...(meetingPermission.value?.access ? [{ value: "meetings", title: "Meetings" }] : []),
+  { value: "members", title: "Members", count: people.value.length },
+  { value: "activity", title: "Activity", count: projectStore.activities.meta?.total },
+  { value: "settings", title: "Settings" },
+]);
+const tab = computed({
+  get: () => (tabs.value.some((item) => item.value === route.query.tab) ? route.query.tab : "overview"),
+  set: (value) => router.replace({ query: { ...route.query, tab: value === "overview" ? undefined : value, task: undefined } }),
+});
+const taskLayout = computed(() => TASK_TABS[tab.value] ?? null);
 
-const EVENTS = {
-  created: { label: "created the project", icon: "tabler-plus", color: "primary" },
-  updated: { label: "updated the project", icon: "tabler-edit", color: "info" },
-  status_changed: { label: "changed the status", icon: "tabler-arrows-exchange", color: "primary" },
-  completed: { label: "completed the project", icon: "tabler-circle-check", color: "success" },
-  cancelled: { label: "cancelled the project", icon: "tabler-circle-x", color: "error" },
-  reopened: { label: "reopened the project", icon: "tabler-rotate", color: "warning" },
-  archived: { label: "archived the project", icon: "tabler-archive", color: "secondary" },
-  restored: { label: "restored the project", icon: "tabler-restore", color: "success" },
-  member_added: { label: "added members", icon: "tabler-user-plus", color: "info" },
-  member_removed: { label: "removed members", icon: "tabler-user-minus", color: "warning" },
+const headerMeta = computed(() => {
+  const value = project.value;
+  if (!value) return "";
+
+  return [
+    value.department?.name,
+    value.manager ? `Managed by ${value.manager.name}` : null,
+    value.planned_start_date || value.planned_end_date
+      ? `${shortDate(value.planned_start_date) ?? "—"} → ${shortDate(value.planned_end_date) ?? "—"}`
+      : null,
+    `Updated ${timeAgo(value.updated_at)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+});
+
+const progressColor = computed(() => {
+  if (stats.value.percent >= 100) return "success";
+
+  return stats.value.overdue ? "warning" : "primary";
+});
+
+const addTask = async () => {
+  if (!taskLayout.value) tab.value = "tasks";
+  await nextTick();
+  taskStore.openQuickCreate();
 };
-const eventOf = (activity) => EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
-
-const FIELD_LABELS = {
-  name: "Name",
-  description: "Description",
-  manager_id: "Manager",
-  planned_start_date: "Planned start",
-  planned_end_date: "Planned end",
-  status: "Status",
-  employees: "People",
-};
-const describeValue = (field, value) => {
-  if (value === null || value === undefined || value === "") return "none";
-  if (Array.isArray(value)) return value.map((item) => item?.name ?? item).join(", ");
-  if (typeof value === "object") return value.name ?? "—";
-  if (field.endsWith("date")) return formatDate(value);
-  const text = String(value);
-
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
-};
-const describeChanges = (changes) =>
-  Object.entries(changes ?? {})
-    .filter(([field]) => FIELD_LABELS[field])
-    .map(([field, change]) =>
-      field === "employees"
-        ? describeValue(field, change.to ?? change.from)
-        : `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`,
-    );
-
-const save = (changes) => projectStore.patch(project.value, changes).catch(() => {});
-const saveName = (value, resolve, reject) => {
-  if (!value) {
-    errorAlert("A project needs a name.");
-    reject();
-
-    return;
-  }
-  projectStore.patch(project.value, { name: value }).then(resolve, reject);
-};
-const saveDescription = (value, resolve, reject) =>
-  projectStore.patch(project.value, { description: value || null }).then(resolve, reject);
 
 const load = async () => {
   notFound.value = false;
   try {
     await projectStore.fetchProject(props.projectId);
     await projectStore.fetchActivities(props.projectId);
-  } catch (error) {
+  } catch {
     notFound.value = true;
   }
 };
@@ -139,322 +121,119 @@ watch(() => props.projectId, load);
     </VCard>
 
     <template v-else-if="project">
-      <VCard class="mb-4">
-        <VCardText>
-          <div class="d-flex flex-wrap align-center gap-1 text-body-2 text-medium-emphasis mb-2">
-            <RouterLink :to="{ name: 'project-project' }" class="text-medium-emphasis">Projects</RouterLink>
-            <VIcon icon="tabler-chevron-right" size="14" />
-            <span class="text-high-emphasis">{{ project.code }}</span>
-          </div>
+      <VCard class="mb-3 project-header">
+        <div class="d-flex flex-wrap align-start gap-4 pa-4 pb-3">
+          <span class="code-badge" :style="badgeStyle(project)">{{ badgeText(project) }}</span>
 
-          <div class="d-flex flex-wrap align-start gap-4">
-            <div class="flex-grow-1" style="min-inline-size: 0">
-              <InlineEditText
-                :model-value="project.name"
-                :editable="!!canEdit"
-                display-class="text-h4 text-wrap mb-3"
-                placeholder="Project name"
-                @save="saveName"
-              />
-              <div class="d-flex flex-wrap align-center gap-2">
-                <VMenu v-if="canEdit && project.allowed_statuses?.length">
-                  <template #activator="{ props: menuProps }">
-                    <VChip v-bind="menuProps" :color="status.color" variant="tonal" :prepend-icon="status.icon" append-icon="tabler-chevron-down">
-                      {{ project.status?.label }}
-                    </VChip>
-                  </template>
-                  <VList density="compact">
-                    <VListSubheader>Move to</VListSubheader>
-                    <VListItem
-                      v-for="option in project.allowed_statuses"
-                      :key="option.value"
-                      @click="projectStore.changeStatus(project, option)"
-                    >
-                      <template #prepend>
-                        <VIcon :icon="projectStatus(option.value).icon" :color="projectStatus(option.value).color" size="18" class="me-2" />
-                      </template>
-                      <VListItemTitle>{{ option.label }}</VListItemTitle>
-                    </VListItem>
-                  </VList>
-                </VMenu>
-                <VChip v-else :color="status.color" variant="tonal" :prepend-icon="status.icon">
-                  {{ project.status?.label }}
-                </VChip>
-                <VChip v-if="endHint" :color="endHint.color" variant="outlined" prepend-icon="tabler-flag-3">
-                  {{ endHint.text.replace("Due", "Ends").replace("overdue", "past the planned end") }}
-                </VChip>
-                <span class="text-body-2 text-medium-emphasis ms-1">
-                  Created by {{ project.createdBy?.name ?? "system" }} {{ timeAgo(project.created_at) }}
-                  · updated {{ timeAgo(project.updated_at) }}
-                </span>
-              </div>
-            </div>
-
-            <div class="d-flex align-center gap-2">
-              <VBtn v-if="canEdit" variant="outlined" prepend-icon="tabler-pencil" @click="projectStore.edit(project)">
-                Edit
-              </VBtn>
-              <VMenu location="bottom end">
+          <div class="flex-grow-1 min-w-0" style="flex-basis: 16rem">
+            <div class="d-flex flex-wrap align-center gap-2 mb-1">
+              <h1 class="project-title text-high-emphasis">{{ project.name }}</h1>
+              <VMenu v-if="canEdit && project.allowed_statuses?.length">
                 <template #activator="{ props: menuProps }">
-                  <IconBtn v-bind="menuProps" aria-label="More actions">
-                    <VIcon icon="tabler-dots-vertical" />
-                  </IconBtn>
+                  <ProjectStatusPill v-bind="menuProps" :status="project.status" clickable />
                 </template>
                 <VList density="compact">
-                  <VListItem prepend-icon="tabler-link" title="Copy link" @click="copyLink" />
-                  <VListItem
-                    v-if="projectPermission?.delete && project.abilities?.manage && !isArchived"
-                    prepend-icon="tabler-archive"
-                    title="Archive…"
-                    base-color="error"
-                    @click="projectStore.archive(project)"
-                  />
+                  <VListSubheader>Move to</VListSubheader>
+                  <VListItem v-for="option in project.allowed_statuses" :key="option.value" @click="projectStore.changeStatus(project, option)">
+                    <template #prepend>
+                      <VIcon :icon="projectStatus(option.value).icon" :color="projectStatus(option.value).color" size="18" class="me-2" />
+                    </template>
+                    <VListItemTitle>{{ option.label }}</VListItemTitle>
+                  </VListItem>
                 </VList>
               </VMenu>
+              <ProjectStatusPill v-else :status="project.status" />
+              <ProjectHealthPill :project="project" />
+              <VChip v-if="isArchived" size="x-small" variant="outlined" prepend-icon="tabler-archive">Archived</VChip>
+            </div>
+            <div class="text-body-2 text-medium-emphasis">
+              <span class="font-mono">{{ project.code }}</span> · {{ headerMeta }}
             </div>
           </div>
-        </VCardText>
+
+          <div class="header-progress">
+            <div class="d-flex align-baseline gap-2 mb-1">
+              <span class="progress-value">{{ stats.percent === null || stats.percent === undefined ? "—" : `${stats.percent}%` }}</span>
+              <span class="text-caption text-medium-emphasis">
+                {{ stats.done ?? 0 }} of {{ (stats.total ?? 0) - (stats.cancelled ?? 0) }} tasks done
+              </span>
+            </div>
+            <VProgressLinear :model-value="stats.percent ?? 0" :color="progressColor" height="6" rounded />
+          </div>
+
+          <div class="d-flex align-center gap-2">
+            <AvatarStack :people="people" :max="4" size="28" class="me-1" />
+            <VBtn variant="outlined" color="secondary" density="compact" prepend-icon="tabler-link" @click="copyLink">Share</VBtn>
+            <VBtn variant="outlined" color="secondary" density="compact" prepend-icon="tabler-settings" @click="tab = 'settings'">Settings</VBtn>
+            <VBtn v-if="canAddTask" density="compact" prepend-icon="tabler-plus" @click="addTask">Add task</VBtn>
+          </div>
+        </div>
+
+        <VTabs v-model="tab" density="compact" class="px-2 project-tabs">
+          <VTab v-for="item in tabs" :key="item.value" :value="item.value">
+            {{ item.title }}
+            <span v-if="item.count !== undefined && item.count !== null" class="tab-count">{{ item.count }}</span>
+          </VTab>
+        </VTabs>
       </VCard>
 
-      <VAlert v-if="isArchived" type="info" variant="tonal" class="mb-4" icon="tabler-archive">
-        <div class="d-flex flex-wrap align-center gap-2">
-          <span>
-            Archived {{ timeAgo(project.archived_at) }}
-            <template v-if="project.archivedBy">by {{ project.archivedBy.name }}</template>.
-            Archived projects are read-only; their tasks are kept as they are.
-          </span>
-          <VSpacer />
-          <VBtn
-            v-if="projectPermission?.delete && project.abilities?.manage"
-            size="small"
-            color="success"
-            prepend-icon="tabler-restore"
-            @click="projectStore.restore(project)"
-          >
-            Restore
-          </VBtn>
-        </div>
+      <VAlert v-if="isArchived" type="info" variant="tonal" density="compact" class="mb-3" icon="tabler-archive">
+        Archived {{ timeAgo(project.archived_at) }}<template v-if="project.archivedBy"> by {{ project.archivedBy.name }}</template>.
+        Archived projects are read-only; their tasks are kept as they are.
       </VAlert>
 
-      <VRow class="mb-1">
-        <VCol cols="12" md="8">
-          <VCard class="mb-4">
-            <VCardItem>
-              <VCardTitle>Progress</VCardTitle>
-              <VCardSubtitle class="text-wrap">Done tasks out of all tasks except cancelled ones. Archived tasks are not counted.</VCardSubtitle>
-            </VCardItem>
-            <VCardText>
-              <ProjectProgress :stats="project.task_stats" class="mb-5" />
-              <div class="figures">
-                <div v-for="figure in FIGURES" :key="figure.key" class="figure">
-                  <VAvatar :color="figure.color" variant="tonal" rounded size="34">
-                    <VIcon :icon="figure.icon" size="20" />
-                  </VAvatar>
-                  <div>
-                    <div class="text-h6 lh-1">{{ project.task_stats?.[figure.key] ?? 0 }}</div>
-                    <div class="text-caption text-medium-emphasis">{{ figure.label }}</div>
-                  </div>
-                </div>
-              </div>
-            </VCardText>
-          </VCard>
-
-          <VCard>
-            <VCardItem>
-              <VCardTitle>About</VCardTitle>
-            </VCardItem>
-            <VCardText>
-              <InlineEditText
-                :model-value="project.description"
-                :editable="!!canEdit"
-                multiline
-                placeholder="Describe the goal, scope and anything the team should know…"
-                empty-text="No description yet."
-                display-class="text-body-1 description"
-                @save="saveDescription"
-              />
-            </VCardText>
-          </VCard>
-        </VCol>
-
-        <VCol cols="12" md="4">
-          <VCard class="mb-4">
-            <VCardItem>
-              <VCardTitle>Details</VCardTitle>
-            </VCardItem>
-            <VCardText class="details">
-              <div class="details__label">Manager</div>
-              <div>
-                <EmployeePicker
-                  v-if="canEdit"
-                  :model-value="project.manager_id"
-                  :known="people"
-                  :clearable="false"
-                  density="compact"
-                  @update:model-value="$event && $event !== project.manager_id && save({ manager_id: $event })"
-                />
-                <div v-else-if="project.manager" class="d-flex align-center gap-2">
-                  <VAvatar :color="avatarColor(project.manager.id)" variant="tonal" size="28">
-                    <span class="text-caption">{{ initials(project.manager.name) }}</span>
-                  </VAvatar>
-                  {{ project.manager.name }}
-                </div>
-              </div>
-
-              <div class="details__label">Members</div>
-              <div>
-                <EmployeePicker
-                  v-if="canEdit"
-                  :model-value="(project.members ?? []).map((member) => member.id)"
-                  multiple
-                  :known="people"
-                  :exclude-ids="[project.manager_id]"
-                  placeholder="Add people"
-                  density="compact"
-                  @update:model-value="save({ member_ids: $event })"
-                />
-                <span v-else-if="!project.members?.length" class="text-disabled">None</span>
-                <VChip v-for="member in canEdit ? [] : project.members" :key="member.id" size="small" class="me-1 mb-1">
-                  {{ member.name }}
-                </VChip>
-              </div>
-
-              <div class="details__label">Planned</div>
-              <div>
-                <template v-if="canEdit">
-                  <AppDateTimePicker
-                    :model-value="project.planned_start_date"
-                    density="compact"
-                    placeholder="Start"
-                    clearable
-                    class="mb-2"
-                    :config="{ dateFormat: 'Y-m-d' }"
-                    @update:model-value="($event || null) !== project.planned_start_date && save({ planned_start_date: $event || null })"
-                  />
-                  <AppDateTimePicker
-                    :model-value="project.planned_end_date"
-                    density="compact"
-                    placeholder="End"
-                    clearable
-                    :config="{ dateFormat: 'Y-m-d', minDate: project.planned_start_date || null }"
-                    @update:model-value="($event || null) !== project.planned_end_date && save({ planned_end_date: $event || null })"
-                  />
-                </template>
-                <span v-else>
-                  {{ project.planned_start_date ? formatDate(project.planned_start_date) : "—" }}
-                  → {{ project.planned_end_date ? formatDate(project.planned_end_date) : "—" }}
-                </span>
-              </div>
-
-              <div class="details__label">Actual</div>
-              <div class="text-body-2">
-                <template v-if="project.actual_start_date">
-                  Started {{ formatDate(project.actual_start_date) }}
-                  <template v-if="project.actual_end_date"><br>Closed {{ formatDate(project.actual_end_date) }}</template>
-                </template>
-                <span v-else class="text-disabled">Not started</span>
-              </div>
-
-              <div class="details__label">Organization</div>
-              <div class="text-body-2">
-                <div class="d-flex align-start gap-1">
-                  <VIcon icon="tabler-building" size="16" class="mt-1 text-medium-emphasis" />
-                  <span>
-                    {{ project.company?.name }}
-                    <template v-if="project.department || project.branch">
-                      <br>{{ [project.department?.name, project.branch?.name].filter(Boolean).join(" · ") }}
-                    </template>
-                  </span>
-                </div>
-                <div class="text-caption text-disabled mt-1">Taken from the manager when the project was created.</div>
-              </div>
-            </VCardText>
-          </VCard>
-
-          <VCard>
-            <VCardItem>
-              <VCardTitle>Activity</VCardTitle>
-            </VCardItem>
-            <VCardText>
-              <VTimeline
-                v-if="activities.data?.length"
-                side="end"
-                align="start"
-                density="compact"
-                truncate-line="both"
-                line-inset="8"
-              >
-                <VTimelineItem
-                  v-for="activity in activities.data"
-                  :key="activity.id"
-                  :dot-color="eventOf(activity).color"
-                  size="small"
-                  fill-dot
-                >
-                  <template #icon>
-                    <VIcon :icon="eventOf(activity).icon" size="14" color="white" />
-                  </template>
-                  <div class="d-flex justify-space-between flex-wrap gap-x-4">
-                    <span>
-                      <span class="font-weight-medium text-high-emphasis">{{ activity.user?.name ?? "System" }}</span>
-                      {{ eventOf(activity).label }}
-                    </span>
-                    <span class="text-caption text-disabled">
-                      {{ timeAgo(activity.created_at) }}
-                      <VTooltip activator="parent">{{ formatDateTime(activity.created_at) }}</VTooltip>
-                    </span>
-                  </div>
-                  <div v-for="line in describeChanges(activity.changes)" :key="line" class="text-body-2 text-medium-emphasis">
-                    {{ line }}
-                  </div>
-                  <VSheet v-if="activity.reason" rounded class="bg-var-theme-background text-body-2 pa-2 mt-1">
-                    <VIcon icon="tabler-quote" size="14" class="me-1" />{{ activity.reason }}
-                  </VSheet>
-                </VTimelineItem>
-              </VTimeline>
-              <p v-else class="text-disabled mb-0">No activity yet.</p>
-            </VCardText>
-          </VCard>
-        </VCol>
-      </VRow>
-
-      <TaskList :key="project.id" :project-id="project.id" />
-      <ProjectForm />
+      <ProjectOverview v-if="tab === 'overview'" :project="project" :can-edit="canEdit" @go="tab = $event" />
+      <TaskList v-else-if="taskLayout" :key="project.id" :project-id="project.id" :layout-lock="taskLayout" />
+      <MeetingList v-else-if="tab === 'meetings'" :key="`meetings-${project.id}`" :project-id="project.id" />
+      <ProjectMembers v-else-if="tab === 'members'" :project="project" :can-edit="canEdit" />
+      <ProjectActivity v-else-if="tab === 'activity'" :project="project" />
+      <ProjectSettings v-else-if="tab === 'settings'" :project="project" :can-edit="canEdit" />
     </template>
   </div>
 </template>
 
 <style scoped>
-.figures {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-}
-
-.figure {
+.code-badge {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  border-radius: 10px;
+  block-size: 42px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  inline-size: 42px;
 }
 
-.lh-1 {
-  line-height: 1.1;
+.project-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
 }
 
-.details {
-  display: grid;
-  align-items: start;
-  gap: 14px 12px;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
+.header-progress {
+  flex: 0 0 13rem;
 }
 
-.details__label {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 0.875rem;
-  padding-block-start: 6px;
+.progress-value {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
 }
 
-:deep(.description) {
-  white-space: pre-line;
+.project-tabs {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.07);
+}
+
+.tab-count {
+  border-radius: 10px;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  margin-inline-start: 6px;
+  padding-block: 0;
+  padding-inline: 6px;
 }
 </style>

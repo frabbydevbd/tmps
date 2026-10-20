@@ -25,7 +25,7 @@ final class ProjectService
         $sortBy = in_array($data['sort_by'] ?? null, Project::SORTABLE_COLUMNS, true) ? $data['sort_by'] : 'id';
         $sortDirection = ($data['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
-        $projects = Project::with($this->listRelations())
+        $projects = Project::with([...$this->listRelations(), 'members:id,name,code,image'])
             ->withCount('members')
             ->accessible()
             ->dataFilter($data)
@@ -33,10 +33,10 @@ final class ProjectService
             ->orderByDesc('projects.id')
             ->paginate($data['paginate'] ?? config('app.paginate'));
 
-        $stats = $this->taskStats($projects->getCollection()->pluck('id')->all());
+        $stats = $this->taskStats($projects->getCollection()->pluck('id')->all(), withBlocked: true);
         $user = auth('api')->user();
         $projects->getCollection()->each(function (Project $project) use ($stats, $user) {
-            $project->taskStats = $stats[$project->id] ?? $this->emptyStats();
+            $project->taskStats = $stats[$project->id] ?? $this->emptyStats(withBlocked: true);
             $project->abilities = ['manage' => $project->isManageableBy($user)];
         });
 
@@ -90,9 +90,43 @@ final class ProjectService
         ])->loadCount('members');
 
         $project->taskStats = $this->taskStats([$project->id], withBlocked: true)[$project->id] ?? $this->emptyStats(withBlocked: true);
+        $project->memberStats = $this->memberTaskStats($project);
         $project->abilities = ['manage' => $project->isManageableBy(auth('api')->user())];
 
         return $project;
+    }
+
+    /**
+     * Each assignee's share of the project's tasks, counted like taskStats:
+     * archived tasks are left out and open means neither done nor cancelled.
+     *
+     * @return array<int, array{employee_id: int, total: int, open: int, done: int, overdue: int}>
+     */
+    public function memberTaskStats(Project $project): array
+    {
+        $open = array_diff(array_keys(TaskStatus::CATEGORIES), TaskStatus::CLOSED_CATEGORIES);
+
+        return DB::table('tasks')
+            ->join('task_statuses', 'task_statuses.id', '=', 'tasks.task_status_id')
+            ->where('tasks.project_id', $project->id)
+            ->whereNull('tasks.archived_at')
+            ->whereNotNull('tasks.assignee_id')
+            ->groupBy('tasks.assignee_id')
+            ->select('tasks.assignee_id')
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw('SUM(CASE WHEN task_statuses.category IN ('.implode(',', array_fill(0, count($open), '?')).') THEN 1 ELSE 0 END) as open', array_values($open))
+            ->selectRaw("SUM(CASE WHEN task_statuses.category = 'done' THEN 1 ELSE 0 END) as done")
+            ->selectRaw('SUM(CASE WHEN task_statuses.category IN ('.implode(',', array_fill(0, count($open), '?')).') AND tasks.due_date < ? THEN 1 ELSE 0 END) as overdue', [...array_values($open), now()->toDateString()])
+            ->orderBy('tasks.assignee_id')
+            ->get()
+            ->map(fn (object $row) => [
+                'employee_id' => (int) $row->assignee_id,
+                'total' => (int) $row->total,
+                'open' => (int) $row->open,
+                'done' => (int) $row->done,
+                'overdue' => (int) $row->overdue,
+            ])
+            ->all();
     }
 
     /**

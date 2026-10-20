@@ -83,21 +83,21 @@ const setDue = async (date) => {
       <span class="code-key">{{ props.task.code }}</span>
     </td>
 
-    <td class="py-2 task-title-cell">
+    <td class="task-title-cell">
       <div class="d-flex align-center gap-1" :style="{ paddingInlineStart: `${props.level * 20}px` }">
         <VIcon v-if="props.level" icon="tabler-corner-down-right" size="16" class="text-medium-emphasis flex-shrink-0" />
-        <div class="min-w-0 title-block">
+        <div class="min-w-0 title-block d-flex align-center gap-2">
           <RouterLink v-slot="{ href }" :to="{ name: 'task-task-id', params: { id: props.task.id } }" custom>
             <a
               :href="href"
-              class="text-body-1 font-weight-medium text-high-emphasis task-link d-block text-truncate"
+              class="text-body-1 font-weight-medium text-high-emphasis task-link text-truncate min-w-0"
               :title="props.task.title"
               @click.exact.prevent="taskStore.openDrawer(props.task.id)"
             >
               {{ props.task.title }}
             </a>
           </RouterLink>
-          <div v-if="hasMeta" class="d-flex align-center gap-1 text-caption text-medium-emphasis">
+          <div v-if="hasMeta" class="d-flex align-center gap-1 flex-shrink-0 text-caption text-medium-emphasis">
             <template v-if="!props.tree && props.task.parent">
               <VIcon icon="tabler-corner-down-right" size="14" />
               <RouterLink :to="{ name: 'task-task-id', params: { id: props.task.parent.id } }" class="text-medium-emphasis">
@@ -217,13 +217,10 @@ const setDue = async (date) => {
     </td>
 
     <td class="col-progress" style="min-inline-size: 7rem">
-      <template v-if="progress">
-        <div class="d-flex justify-space-between text-caption mb-1">
-          <span>{{ progress.percent }}%</span>
-          <span class="text-disabled">{{ progress.completed }}/{{ progress.total }}</span>
-        </div>
+      <div v-if="progress" class="d-flex align-center gap-2" :title="`${progress.completed}/${progress.total} subtasks done`">
         <VProgressLinear :model-value="progress.percent" :color="progress.percent === 100 ? 'success' : 'primary'" rounded height="6" />
-      </template>
+        <span class="text-caption">{{ progress.percent }}%</span>
+      </div>
       <span v-else class="text-disabled">—</span>
     </td>
 

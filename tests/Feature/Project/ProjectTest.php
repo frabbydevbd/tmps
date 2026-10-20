@@ -294,6 +294,33 @@ test('progress is done divided by all tasks except cancelled ones; archived task
     $this->getJson(route('project.index'))->assertJsonPath('data.0.task_stats.percent', 40);
 });
 
+test('the project list shows members and blocked work for each project', function () {
+    $member = Employee::factory()->create(['company_id' => $this->company->id]);
+    $this->project->members()->attach($member->id);
+    $blocked = projectTask($this->project, TaskStatus::CATEGORY_TODO);
+    $blocked->blockedBy()->attach(projectTask($this->project, TaskStatus::CATEGORY_TODO)->id);
+
+    $this->getJson(route('project.index'))
+        ->assertOk()
+        ->assertJsonPath('data.0.members.0.id', $member->id)
+        ->assertJsonPath('data.0.task_stats.blocked', 1);
+});
+
+test('the project shows each assignee share of its tasks', function () {
+    $assignee = Employee::factory()->create(['company_id' => $this->company->id]);
+    projectTask($this->project, TaskStatus::CATEGORY_DONE, ['assignee_id' => $assignee->id]);
+    projectTask($this->project, TaskStatus::CATEGORY_TODO, ['assignee_id' => $assignee->id, 'due_date' => now()->subDay()->toDateString()]);
+    projectTask($this->project, TaskStatus::CATEGORY_CANCELLED, ['assignee_id' => $assignee->id]);
+    projectTask($this->project, TaskStatus::CATEGORY_TODO, ['assignee_id' => $assignee->id, 'archived_at' => now()]);
+    projectTask($this->project, TaskStatus::CATEGORY_TODO, ['assignee_id' => null]);
+
+    $this->getJson(route('project.show', $this->project->id))
+        ->assertOk()
+        ->assertJsonPath('data.member_stats', [
+            ['employee_id' => $assignee->id, 'total' => 3, 'open' => 1, 'done' => 1, 'overdue' => 1],
+        ]);
+});
+
 test('a project without eligible tasks has no progress yet', function () {
     projectTask($this->project, TaskStatus::CATEGORY_CANCELLED);
 

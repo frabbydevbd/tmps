@@ -45,6 +45,7 @@ class ProjectResource extends JsonResource
             'is_overdue' => $this->when(isset($this->company_id), fn () => $this->planned_end_date !== null
                 && ! $this->resource->isClosed() && $this->planned_end_date->lt(today())),
             'task_stats' => $this->when($this->resource->taskStats !== null, fn () => $this->resource->taskStats),
+            'member_stats' => $this->when($this->resource->memberStats !== null, fn () => $this->resource->memberStats),
             'archived_at' => $this->when(isset($this->company_id), $this->archived_at),
             'archivedBy' => $this->whenLoaded('archivedBy', fn () => $this->archivedBy ? new CreatedOrUpdatedByResource($this->archivedBy) : null),
             'lock_version' => $this->when(isset($this->lock_version), $this->lock_version),
