@@ -8,6 +8,8 @@ use App\Http\Controllers\v1\Configaration\GenderController;
 use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
 use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
 use App\Http\Controllers\v1\Meeting\MeetingController;
+use App\Http\Controllers\v1\Meeting\MeetingMinutesController;
+use App\Http\Controllers\v1\Meeting\MeetingOutcomeController;
 use App\Http\Controllers\v1\Meeting\MeetingPreparationController;
 use App\Http\Controllers\v1\MyWork\MyWorkController;
 use App\Http\Controllers\v1\Notification\NotificationController;
@@ -241,6 +243,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
 
     Route::prefix('meeting')->group(function () {
         Route::get('summary', [MeetingController::class, 'summary'])->middleware('permission:meeting.access')->name('meeting.summary');
+        Route::get('decisions', [MeetingOutcomeController::class, 'decisionLog'])->middleware('permission:meeting.access')->name('meeting.decision.log');
         Route::post('conflicts', [MeetingController::class, 'conflicts'])->middleware('permission:meeting.access')->name('meeting.conflicts');
         Route::post('availability', [MeetingController::class, 'availability'])->middleware('permission:meeting.access')->name('meeting.availability');
         Route::get('conference-providers', [MeetingController::class, 'conferenceProviders'])->middleware('permission:meeting.access')->name('meeting.conference-providers');
@@ -255,6 +258,23 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('attendance', [MeetingController::class, 'attendance'])->middleware('permission:meeting.edit')->name('meeting.attendance');
             Route::put('agenda', [MeetingController::class, 'agenda'])->middleware('permission:meeting.edit')->name('meeting.agenda');
             Route::get('activities', [MeetingController::class, 'activities'])->middleware('permission:meeting.access')->name('meeting.activities');
+            Route::get('minutes', [MeetingMinutesController::class, 'show'])->middleware('permission:meeting.access')->name('meeting.minutes.show');
+            // The organizer or chair approves; the service checks who may approve.
+            Route::post('minutes/approve', [MeetingMinutesController::class, 'approve'])->middleware('permission:meeting.access')->name('meeting.minutes.approve');
+            Route::post('minutes/return', [MeetingMinutesController::class, 'returnToDraft'])->middleware('permission:meeting.access')->name('meeting.minutes.return');
+            Route::middleware('permission:meeting.edit')->group(function () {
+                Route::put('minutes', [MeetingMinutesController::class, 'update'])->name('meeting.minutes.update');
+                Route::post('minutes/submit', [MeetingMinutesController::class, 'submit'])->name('meeting.minutes.submit');
+                Route::post('minutes/revise', [MeetingMinutesController::class, 'revise'])->name('meeting.minutes.revise');
+            });
+            Route::middleware('permission:meeting.edit')->scopeBindings()->group(function () {
+                Route::post('decisions', [MeetingOutcomeController::class, 'storeDecision'])->name('meeting.decision.store');
+                Route::put('decisions/{decision}', [MeetingOutcomeController::class, 'updateDecision'])->name('meeting.decision.update');
+                Route::delete('decisions/{decision}', [MeetingOutcomeController::class, 'destroyDecision'])->name('meeting.decision.destroy');
+                Route::post('risks', [MeetingOutcomeController::class, 'storeRisk'])->name('meeting.risk.store');
+                Route::put('risks/{risk}', [MeetingOutcomeController::class, 'updateRisk'])->name('meeting.risk.update');
+                Route::delete('risks/{risk}', [MeetingOutcomeController::class, 'destroyRisk'])->name('meeting.risk.destroy');
+            });
             Route::get('agenda/versions', [MeetingPreparationController::class, 'agendaVersions'])->middleware('permission:meeting.access')->name('meeting.agenda.versions');
             Route::post('agenda/versions/{version}/restore', [MeetingPreparationController::class, 'restoreAgendaVersion'])->middleware('permission:meeting.edit')->whereNumber('version')->name('meeting.agenda.restore');
             // Owners tick their own checklist items; the service checks who may change what.

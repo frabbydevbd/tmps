@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[ObservedBy([MeetingObserver::class])]
 class Meeting extends Model
@@ -176,6 +177,31 @@ class Meeting extends Model
     public function agendaVersions(): HasMany
     {
         return $this->hasMany(MeetingAgendaVersion::class);
+    }
+
+    public function minutes(): HasOne
+    {
+        return $this->hasOne(MeetingMinutes::class);
+    }
+
+    public function decisions(): HasMany
+    {
+        return $this->hasMany(MeetingDecision::class)->orderBy('id');
+    }
+
+    public function risks(): HasMany
+    {
+        return $this->hasMany(MeetingRisk::class)->orderBy('id');
+    }
+
+    /**
+     * Minutes are editable while they are a draft, which they are until first submitted.
+     */
+    public function minutesStatus(): string
+    {
+        $minutes = $this->relationLoaded('minutes') ? $this->minutes : $this->minutes()->first();
+
+        return $minutes?->status ?? MeetingMinutes::STATUS_DRAFT;
     }
 
     public function activities(): HasMany

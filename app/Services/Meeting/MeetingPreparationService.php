@@ -216,6 +216,7 @@ final class MeetingPreparationService
     public function carryForward(Meeting $meeting, array $itemIds): array
     {
         $this->assertManageable($meeting);
+        MeetingMinutesService::assertEditable($meeting);
         $previous = $this->previousOccurrence($meeting);
         if (! $previous || ! Meeting::accessible()->whereKey($previous->id)->exists()) {
             throw new ApiException('This meeting has no earlier occurrence to carry items from.', 422);

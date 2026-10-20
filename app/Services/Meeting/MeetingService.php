@@ -330,7 +330,13 @@ final class MeetingService
             'actionItems.carriedTo.meeting:id,code,starts_at',
             'preparationItems.owner:id,name,code,image',
             'preparationItems.doneBy:id,name,image,email',
+            'decisions.owner:id,name,code,image',
+            'decisions.task:id,code,title,task_status_id',
+            'decisions.task.status:id,name,color,category',
+            'risks.owner:id,name,code,image',
+            'minutes',
         ]);
+        app(MeetingOutcomeService::class)->addTaskVisibility($meeting->decisions);
         $this->addAbilities(new Collection([$meeting]));
         $preparation = app(MeetingPreparationService::class);
         $meeting->readiness = $preparation->readiness($meeting);
@@ -359,6 +365,10 @@ final class MeetingService
         }
 
         $fields = array_intersect_key($data, array_flip([...Meeting::TEMPLATE_FIELDS, 'notes']));
+        if (array_key_exists('notes', $fields) && $fields['notes'] !== $meeting->notes) {
+            // The notes are the minutes' summary.
+            MeetingMinutesService::assertEditable($meeting);
+        }
         foreach (['organizer_id', 'chair_id', 'project_id'] as $column) {
             if (array_key_exists($column, $fields) && $fields[$column] !== null) {
                 $fields[$column] = (int) $fields[$column];

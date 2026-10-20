@@ -89,3 +89,16 @@ test('demo data prepares the sprint review and leaves standup items to carry for
     expect(app(MeetingPreparationService::class)->carryForwardCount($next))->toBe(2)
         ->and(MeetingActionItem::whereNotNull('carried_from_id')->count())->toBe(1);
 });
+
+test('demo data leaves approved minutes, minutes in review and a decision log', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $planning = Meeting::where('title', 'Portal release planning')->first();
+    expect($planning->minutesStatus())->toBe('approved')
+        ->and($planning->decisions()->count())->toBe(2)
+        ->and($planning->risks()->count())->toBe(2)
+        ->and($planning->minutes->versions()->first()->content['decisions'])->toHaveCount(2);
+
+    $standup = Meeting::where('title', 'Platform standup')->where('ends_at', '<', now())->orderByDesc('starts_at')->first();
+    expect($standup->minutesStatus())->toBe('in_review');
+});

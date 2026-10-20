@@ -25,4 +25,18 @@ return [
 
     'reminder_minutes' => (int) env('MEETING_REMINDER_MINUTES', 15),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Minutes
+    |--------------------------------------------------------------------------
+    |
+    | When true, minutes are submitted and approved only once every action
+    | item has an owner and a due date.
+    |
+    */
+
+    'minutes' => [
+        'require_action_owners' => (bool) env('MEETING_MINUTES_REQUIRE_ACTION_OWNERS', true),
+    ],
+
 ];

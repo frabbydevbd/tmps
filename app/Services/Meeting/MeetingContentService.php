@@ -37,6 +37,7 @@ final class MeetingContentService
     public function saveAgenda(Meeting $meeting, array $items, ?int $baseVersion = null, ?string $note = null): Meeting
     {
         $this->assertWritable($meeting);
+        MeetingMinutesService::assertEditable($meeting);
         // Validated nested arrays can come back out of key order; the keys are the positions.
         ksort($items);
         $this->assertAssignable(array_filter(array_column($items, 'owner_id')), $meeting);
@@ -184,6 +185,7 @@ final class MeetingContentService
     public function storeActionItem(Meeting $meeting, array $data): Meeting
     {
         $this->assertWritable($meeting);
+        MeetingMinutesService::assertEditable($meeting);
         $this->assertAssignable(array_filter([$data['assignee_id'] ?? null]), $meeting);
 
         DB::transaction(function () use ($meeting, $data) {
@@ -204,6 +206,7 @@ final class MeetingContentService
     public function updateActionItem(Meeting $meeting, MeetingActionItem $item, array $data): Meeting
     {
         $this->assertWritable($meeting);
+        MeetingMinutesService::assertEditable($meeting);
         $this->assertOpenItem($item);
         if (array_key_exists('assignee_id', $data) && $data['assignee_id'] !== $item->assignee_id) {
             $this->assertAssignable(array_filter([$data['assignee_id']]), $meeting);
@@ -217,6 +220,7 @@ final class MeetingContentService
     public function destroyActionItem(Meeting $meeting, MeetingActionItem $item): Meeting
     {
         $this->assertWritable($meeting);
+        MeetingMinutesService::assertEditable($meeting);
         $this->assertOpenItem($item);
 
         DB::transaction(function () use ($meeting, $item) {

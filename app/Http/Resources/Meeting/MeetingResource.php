@@ -4,6 +4,8 @@ namespace App\Http\Resources\Meeting;
 
 use App\Http\Resources\CreatedOrUpdatedByResource;
 use App\Models\Meeting\Meeting;
+use App\Models\Meeting\MeetingDecision;
+use App\Models\Meeting\MeetingRisk;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -111,9 +113,41 @@ class MeetingResource extends JsonResource
                 'owner_id' => $item->owner_id,
                 'owner' => $person($item->owner),
                 'duration_minutes' => $item->duration_minutes,
+                'discussion' => $item->discussion,
             ])),
             'agenda_minutes' => $this->when($agendaMinutes !== null, $agendaMinutes),
             'agenda_version' => $this->agenda_version,
+            'minutes_status' => $this->whenLoaded('minutes', fn () => $this->resource->minutesStatus()),
+            'decisions' => $this->whenLoaded('decisions', fn () => $this->decisions->map(fn ($decision) => [
+                'id' => $decision->id,
+                'statement' => $decision->statement,
+                'rationale' => $decision->rationale,
+                'owner_id' => $decision->owner_id,
+                'owner' => $person($decision->owner),
+                'agenda_item_id' => $decision->agenda_item_id,
+                'decided_on' => $decision->decided_on?->toDateString(),
+                'status' => ['value' => $decision->status, 'label' => MeetingDecision::STATUSES[$decision->status] ?? $decision->status],
+                'task' => $decision->task ? [
+                    'code' => $decision->task->code,
+                    ...($decision->task_visible ? [
+                        'id' => $decision->task->id,
+                        'title' => $decision->task->title,
+                        'status' => $decision->task->status ? ['name' => $decision->task->status->name, 'color' => $decision->task->status->color] : null,
+                    ] : []),
+                ] : null,
+            ])->values()),
+            'risks' => $this->whenLoaded('risks', fn () => $this->risks->map(fn ($risk) => [
+                'id' => $risk->id,
+                'kind' => ['value' => $risk->kind, 'label' => MeetingRisk::KINDS[$risk->kind] ?? $risk->kind],
+                'title' => $risk->title,
+                'description' => $risk->description,
+                'severity' => ['value' => $risk->severity, 'label' => MeetingRisk::SEVERITIES[$risk->severity] ?? $risk->severity],
+                'owner_id' => $risk->owner_id,
+                'owner' => $person($risk->owner),
+                'agenda_item_id' => $risk->agenda_item_id,
+                'status' => ['value' => $risk->status, 'label' => MeetingRisk::STATUSES[$risk->status] ?? $risk->status],
+                'resolved_at' => $risk->resolved_at,
+            ])->values()),
             'preparation' => $this->whenLoaded('preparationItems', fn () => $this->preparationItems->map(fn ($item) => [
                 'id' => $item->id,
                 'title' => $item->title,
