@@ -569,7 +569,11 @@ final class TaskService
             'children' => fn ($query) => $query->accessible()
                 ->with(['status:id,name,category,color', 'assignee:id,name,code,image'])
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
-        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()])
+        ])->loadCount([
+            ...$this->progressCounts(),
+            'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes(),
+            'comments' => fn (Builder $q) => $q->whereNull('deleted_at'),
+        ])
             ->loadSum('timeEntries as logged_minutes', 'minutes');
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);

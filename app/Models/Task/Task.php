@@ -263,6 +263,11 @@ class Task extends Model
         return $this->hasMany(TaskActivity::class);
     }
 
+    public function comments(): HasMany
+    {
+        return $this->hasMany(TaskComment::class);
+    }
+
     public function archivedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'archived_by');

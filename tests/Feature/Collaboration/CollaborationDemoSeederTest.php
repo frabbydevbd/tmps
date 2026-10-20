@@ -3,6 +3,7 @@
 use App\Models\Project\Project;
 use App\Models\Project\ProjectMilestone;
 use App\Models\Task\Task;
+use App\Models\Task\TaskComment;
 use Database\Seeders\AccessSeeder;
 use Database\Seeders\CollaborationDemoSeeder;
 use Database\Seeders\DemoDataSeeder;
@@ -27,4 +28,19 @@ test('demo data adds milestones with linked tasks once', function () {
         ->and(Task::where('milestone_id', $milestones[1]->id)->count())->toBeGreaterThan(1)
         ->and(ProjectMilestone::count())->toBe(4)
         ->and(Project::where('name', 'CI reliability')->first()->milestones()->first()->isOverdue())->toBeTrue();
+});
+
+test('demo data adds a comment thread with mentions and replies', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $task = Task::where('title', 'Launch customer self-service portal')->whereNull('parent_id')->first();
+    $question = TaskComment::where('task_id', $task->id)->whereNull('parent_id')->oldest('id')->first();
+
+    expect($question->mentions()->count())->toBe(2)
+        ->and($question->replies()->count())->toBe(2)
+        ->and($question->replies()->first()->edited_at)->not->toBeNull()
+        ->and(TaskComment::where('task_id', $task->id)->whereNotNull('deleted_at')->count())->toBe(1);
+
+    $this->seed(CollaborationDemoSeeder::class);
+    expect(TaskComment::where('task_id', $task->id)->count())->toBe(5);
 });

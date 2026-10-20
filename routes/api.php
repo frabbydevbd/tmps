@@ -18,6 +18,7 @@ use App\Http\Controllers\v1\Project\ProjectController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
+use App\Http\Controllers\v1\Task\TaskCommentController;
 use App\Http\Controllers\v1\Task\TaskController;
 use App\Http\Controllers\v1\Task\TaskDependencyController;
 use App\Http\Controllers\v1\Task\TaskRecurrenceController;
@@ -136,6 +137,12 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('follow', [TaskController::class, 'follow'])->middleware('permission:task.access')->name('task.follow');
             Route::delete('follow', [TaskController::class, 'unfollow'])->middleware('permission:task.access')->name('task.unfollow');
             Route::get('activities', [TaskController::class, 'activities'])->middleware('permission:task.access')->name('task.activities');
+            Route::middleware('permission:task.access')->scopeBindings()->group(function () {
+                Route::get('comments', [TaskCommentController::class, 'index'])->name('task.comment.index');
+                Route::post('comments', [TaskCommentController::class, 'store'])->name('task.comment.store');
+                Route::put('comments/{comment}', [TaskCommentController::class, 'update'])->name('task.comment.update');
+                Route::delete('comments/{comment}', [TaskCommentController::class, 'destroy'])->name('task.comment.destroy');
+            });
             Route::post('recurrence/preview', [TaskRecurrenceController::class, 'preview'])->middleware('permission:task.access')->name('task.recurrence.preview');
             Route::put('recurrence', [TaskRecurrenceController::class, 'update'])->middleware('permission:task.edit')->name('task.recurrence.update');
             Route::delete('recurrence', [TaskRecurrenceController::class, 'destroy'])->middleware('permission:task.edit')->name('task.recurrence.destroy');
