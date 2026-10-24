@@ -29,6 +29,7 @@ class DemoDataSeeder extends Seeder
             MeetingMinutesDemoSeeder::class,
             CollaborationDemoSeeder::class,
             PortfolioDemoSeeder::class,
+            TimesheetDemoSeeder::class,
         ]);
     }
 }

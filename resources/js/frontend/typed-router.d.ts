@@ -38,6 +38,7 @@ declare module 'vue-router/auto-routes' {
     'project-project': RouteRecordInfo<'project-project', '/project/project', Record<never, never>, Record<never, never>>,
     'project-project-id': RouteRecordInfo<'project-project-id', '/project/project/:id', { id: ParamValue<true> }, { id: ParamValue<false> }>,
     'project-project-template': RouteRecordInfo<'project-project-template', '/project/project-template', Record<never, never>, Record<never, never>>,
+    'report': RouteRecordInfo<'report', '/report', Record<never, never>, Record<never, never>>,
     'reset-password': RouteRecordInfo<'reset-password', '/reset-password', Record<never, never>, Record<never, never>>,
     'setting-integrations': RouteRecordInfo<'setting-integrations', '/setting/integrations', Record<never, never>, Record<never, never>>,
     'setting-role': RouteRecordInfo<'setting-role', '/setting/role', Record<never, never>, Record<never, never>>,
@@ -47,6 +48,8 @@ declare module 'vue-router/auto-routes' {
     'task-task-custom-field': RouteRecordInfo<'task-task-custom-field', '/task/task-custom-field', Record<never, never>, Record<never, never>>,
     'task-task-status': RouteRecordInfo<'task-task-status', '/task/task-status', Record<never, never>, Record<never, never>>,
     'task-task-template': RouteRecordInfo<'task-task-template', '/task/task-template', Record<never, never>, Record<never, never>>,
+    'time-tracking-approvals': RouteRecordInfo<'time-tracking-approvals', '/time-tracking/approvals', Record<never, never>, Record<never, never>>,
+    'time-tracking-locks': RouteRecordInfo<'time-tracking-locks', '/time-tracking/locks', Record<never, never>, Record<never, never>>,
     'two-factor-challenge': RouteRecordInfo<'two-factor-challenge', '/two-factor-challenge', Record<never, never>, Record<never, never>>,
     'workload-workload': RouteRecordInfo<'workload-workload', '/workload/workload', Record<never, never>, Record<never, never>>,
   }
