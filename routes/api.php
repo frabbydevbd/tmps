@@ -25,6 +25,7 @@ use App\Http\Controllers\v1\Project\ProjectDependencyController;
 use App\Http\Controllers\v1\Project\ProjectMilestoneController;
 use App\Http\Controllers\v1\Project\ProjectPortfolioController;
 use App\Http\Controllers\v1\Project\ProjectTemplateController;
+use App\Http\Controllers\v1\Report\ReportController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskAttachmentController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
@@ -37,8 +38,11 @@ use App\Http\Controllers\v1\Task\TaskSavedViewController;
 use App\Http\Controllers\v1\Task\TaskStatusController;
 use App\Http\Controllers\v1\Task\TaskTemplateController;
 use App\Http\Controllers\v1\TimeTracking\TimeEntryController;
+use App\Http\Controllers\v1\TimeTracking\TimerController;
+use App\Http\Controllers\v1\TimeTracking\TimesheetController;
 use App\Http\Controllers\v1\Workload\EmployeeCapacityController;
 use App\Http\Controllers\v1\Workload\WorkloadController;
+use App\Services\Report\ReportService;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login-sso', [AuthController::class, 'loginWithSSO']);
@@ -228,7 +232,32 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('meetings', [MyWorkController::class, 'meetings'])->middleware('permission:meeting.access')->name('my-work.meetings');
     });
 
+    Route::prefix('reports')->middleware('permission:report.access')->group(function () {
+        Route::get('{report}', [ReportController::class, 'show'])->whereIn('report', ReportService::REPORTS)->name('report.show');
+        Route::get('{report}/export', [ReportController::class, 'export'])->whereIn('report', ReportService::REPORTS)->name('report.export');
+    });
     Route::prefix('time-tracking')->group(function () {
+        Route::middleware('permission:time-entry.create')->group(function () {
+            Route::get('timer', [TimerController::class, 'show'])->name('timer.show');
+            Route::post('timer/start', [TimerController::class, 'start'])->name('timer.start');
+            Route::post('timer/pause', [TimerController::class, 'pause'])->name('timer.pause');
+            Route::post('timer/resume', [TimerController::class, 'resume'])->name('timer.resume');
+            Route::post('timer/stop', [TimerController::class, 'stop'])->name('timer.stop');
+            Route::delete('timer', [TimerController::class, 'discard'])->name('timer.discard');
+        });
+        Route::middleware('permission:time-entry.access')->group(function () {
+            Route::get('timesheets/mine', [TimesheetController::class, 'mine'])->name('timesheet.mine');
+            Route::post('timesheets/submit', [TimesheetController::class, 'submit'])->name('timesheet.submit');
+            Route::post('timesheets/withdraw', [TimesheetController::class, 'withdraw'])->name('timesheet.withdraw');
+            // Owners and approvers; the service checks which.
+            Route::get('timesheets/{timesheet}', [TimesheetController::class, 'show'])->whereNumber('timesheet')->name('timesheet.show');
+        });
+        Route::get('timesheets/approvals', [TimesheetController::class, 'approvals'])->middleware('permission:time-entry.access')->name('timesheet.approvals');
+        Route::post('timesheets/{timesheet}/approve', [TimesheetController::class, 'approve'])->middleware('permission:time-entry.access')->name('timesheet.approve');
+        Route::post('timesheets/{timesheet}/reject', [TimesheetController::class, 'reject'])->middleware('permission:time-entry.access')->name('timesheet.reject');
+        Route::post('timesheets/{timesheet}/reopen', [TimesheetController::class, 'reopen'])->middleware('permission:time-entry.access')->name('timesheet.reopen');
+        Route::get('locks', [TimesheetController::class, 'locks'])->middleware('permission:timesheet.lock')->name('time-lock.index');
+        Route::post('locks', [TimesheetController::class, 'setLock'])->middleware('permission:timesheet.lock')->name('time-lock.store');
         Route::apiResource('time-entry', TimeEntryController::class)
             ->parameters(['time-entry' => 'timeEntry'])->middleware('permission:time-entry');
     });

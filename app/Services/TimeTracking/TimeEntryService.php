@@ -38,6 +38,7 @@ final class TimeEntryService
         $task = $this->loggableTask((int) $data['task_id'], $user);
 
         $entry = DB::transaction(function () use ($data, $employeeId, $task) {
+            TimesheetService::assertOpen($employeeId, $data['work_date']);
             $this->assertWithinDailyLimit($employeeId, $data['work_date'], (int) $data['minutes']);
 
             $entry = TimeEntry::create([
@@ -75,6 +76,11 @@ final class TimeEntryService
 
         DB::transaction(function () use ($data, $timeEntry, $task) {
             $before = ['minutes' => $timeEntry->minutes, 'work_date' => $timeEntry->work_date->toDateString()];
+            // Both the old and the new day must be open.
+            TimesheetService::assertOpen($timeEntry->employee_id, $before['work_date']);
+            if (isset($data['work_date'])) {
+                TimesheetService::assertOpen($timeEntry->employee_id, $data['work_date']);
+            }
 
             $timeEntry->fill([
                 ...array_intersect_key($data, array_flip(['work_date', 'minutes', 'is_billable', 'description'])),
@@ -111,6 +117,7 @@ final class TimeEntryService
     public function destroyTimeEntry(TimeEntry $timeEntry): void
     {
         DB::transaction(function () use ($timeEntry) {
+            TimesheetService::assertOpen($timeEntry->employee_id, $timeEntry->work_date->toDateString());
             $this->activities->record($timeEntry->task, 'time_removed', [
                 'minutes' => ['from' => $timeEntry->minutes, 'to' => null],
                 'work_date' => ['from' => $timeEntry->work_date->toDateString(), 'to' => null],

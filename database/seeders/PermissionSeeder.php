@@ -451,6 +451,16 @@ class PermissionSeeder extends Seeder
             'slug' => 'task-custom-field.destroy',
         ]);
 
+        $reports = PermissionGroup::updateOrCreate([
+            'name' => 'Reports',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $reports->id,
+            'name' => 'View and Export Reports',
+            'slug' => 'report.access',
+        ]);
+
         $workloadManage = PermissionGroup::updateOrCreate([
             'name' => 'Workload Management',
         ]);
@@ -494,6 +504,18 @@ class PermissionSeeder extends Seeder
             'name' => 'Delete Own Time Entries',
             'slug' => 'time-entry.destroy',
         ]);
+
+        foreach ([
+            'timesheet.approve' => 'Approve Timesheets of People I Supervise',
+            'all.timesheet.access' => 'Approve Any Timesheet in My Companies',
+            'timesheet.lock' => 'Lock Time Periods',
+        ] as $slug => $name) {
+            Permission::updateOrCreate([
+                'permission_group_id' => $timeTracking->id,
+                'name' => $name,
+                'slug' => $slug,
+            ]);
+        }
 
         $meetingManage = PermissionGroup::updateOrCreate([
             'name' => 'Meeting Management',
