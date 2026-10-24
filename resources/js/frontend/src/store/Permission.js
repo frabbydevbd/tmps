@@ -103,6 +103,16 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      timesheet: {
+        access: false,
+        all: false,
+      },
+      timeLock: {
+        access: false,
+      },
+      report: {
+        access: false,
+      },
       meeting: {
         access: false,
         create: false,
@@ -227,6 +237,16 @@ export const usePermissionStore = defineStore({
             edit: false,
             delete: false,
           },
+          timesheet: {
+            access: false,
+            all: false,
+          },
+          timeLock: {
+            access: false,
+          },
+          report: {
+            access: false,
+          },
           meeting: {
             access: false,
             create: false,
@@ -342,6 +362,14 @@ export const usePermissionStore = defineStore({
           if (permission.slug === "time-entry.create") permissions.timeEntry.create = true;
           if (permission.slug === "time-entry.edit") permissions.timeEntry.edit = true;
           if (permission.slug === "time-entry.destroy") permissions.timeEntry.delete = true;
+          // Approving needs the supervisor slug or the see-all one; either opens the approvals page.
+          if (permission.slug === "timesheet.approve") permissions.timesheet.access = true;
+          if (permission.slug === "all.timesheet.access") {
+            permissions.timesheet.access = true;
+            permissions.timesheet.all = true;
+          }
+          if (permission.slug === "timesheet.lock") permissions.timeLock.access = true;
+          if (permission.slug === "report.access") permissions.report.access = true;
           if (permission.slug === "meeting.access") permissions.meeting.access = true;
           if (permission.slug === "meeting.create") permissions.meeting.create = true;
           if (permission.slug === "meeting.edit") permissions.meeting.edit = true;

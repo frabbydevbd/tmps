@@ -15,7 +15,7 @@ export default [
   },
   {
     heading: "Work Management",
-    permission: ["project", "task", "meeting", "taskTemplate", "workload"],
+    permission: ["project", "task", "meeting", "taskTemplate", "workload", "timesheet", "report"],
   },
   {
     title: "Projects",
@@ -52,6 +52,18 @@ export default [
     icon: { icon: "tabler-chart-bar" },
     to: { name: "workload-workload" },
     permission: "workload",
+  },
+  {
+    title: "Timesheet Approvals",
+    icon: { icon: "tabler-clock-check" },
+    to: { name: "time-tracking-approvals" },
+    permission: "timesheet",
+  },
+  {
+    title: "Reports",
+    icon: { icon: "tabler-report-analytics" },
+    to: { name: "report" },
+    permission: "report",
   },
   {
     title: "Task Templates",
@@ -117,7 +129,7 @@ export default [
   },
   {
     heading: "Settings",
-    permission: ["role", "gender", "taskStatus", "taskCustomField", "integration"],
+    permission: ["role", "gender", "taskStatus", "taskCustomField", "timeLock", "integration"],
   },
   {
     title: "Settings",
@@ -142,6 +154,11 @@ export default [
         title: "Task Fields",
         to: { name: "task-task-custom-field" },
         permission: "taskCustomField",
+      },
+      {
+        title: "Time Locks",
+        to: { name: "time-tracking-locks" },
+        permission: "timeLock",
       },
       {
         title: "Integrations",

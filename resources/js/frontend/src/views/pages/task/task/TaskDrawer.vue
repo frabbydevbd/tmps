@@ -7,6 +7,7 @@ import TaskAttachmentsCard from "@/views/pages/task/task/TaskAttachmentsCard.vue
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
 import TaskComments from "@/views/pages/task/task/TaskComments.vue";
 import TaskDetailsPanel from "@/views/pages/task/task/TaskDetailsPanel.vue";
+import TaskTimerButton from "@/views/pages/time-tracking/TaskTimerButton.vue";
 import { describeChanges, eventOf } from "@/views/pages/task/task/taskActivity.js";
 import { avatarColor, formatDateTime, initials, timeAgo } from "@/views/pages/task/task/taskDisplay.js";
 import { useDisplay } from "vuetify";
@@ -127,6 +128,7 @@ onBeforeUnmount(() => taskStore.closeDrawer());
         </div>
         <VSpacer />
         <template v-if="task">
+          <TaskTimerButton :task="task" size="small" />
           <IconBtn v-if="smAndDown" size="small" :color="task.abilities?.following ? 'primary' : undefined" :aria-label="task.abilities?.following ? 'Unfollow' : 'Follow'" @click="taskStore.toggleFollow(task)">
             <VIcon :icon="task.abilities?.following ? 'tabler-bell-ringing' : 'tabler-bell'" size="20" />
           </IconBtn>

@@ -46,7 +46,39 @@ const shift = (direction) => {
   store.shiftWeek(direction);
 };
 
-const canLogOn = (date) => timePermission.value?.create && date <= today;
+const canLogOn = (date) => timePermission.value?.create && date <= today && !store.lockReason(date);
+const canEditEntry = (entry) => timePermission.value?.edit && !store.lockReason(entry.work_date);
+
+const week = computed(() => store.week);
+const WEEK_STATES = {
+  draft: { color: "secondary", icon: "tabler-pencil" },
+  submitted: { color: "info", icon: "tabler-send" },
+  approved: { color: "success", icon: "tabler-circle-check" },
+  rejected: { color: "warning", icon: "tabler-arrow-back-up" },
+};
+const weekState = computed(() => WEEK_STATES[week.value?.status?.value] ?? WEEK_STATES.draft);
+const shortDay = (value) => (value ? new Date(String(value).slice(0, 10) + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
+const lockedInWeek = computed(() => week.value?.locked_until && week.value.locked_until >= week.value.week_start);
+const weekText = computed(() => {
+  const value = week.value;
+  if (!value) return "";
+  if (value.status.value === "submitted") return `Submitted · waiting for approval (${formatHours(value.submitted_minutes)})`;
+  if (value.status.value === "approved") return `Approved${value.decidedBy ? ` by ${value.decidedBy.name}` : ""} on ${shortDay(value.decided_at)} · entries are locked`;
+  if (value.status.value === "rejected") return `Sent back${value.decidedBy ? ` by ${value.decidedBy.name}` : ""}: fix the entries and submit again`;
+
+  return value.logged_minutes ? "Not submitted yet" : "Nothing to submit yet";
+});
+
+const isSubmitOpen = ref(false);
+const submitNote = ref("");
+const openSubmit = () => {
+  submitNote.value = "";
+  isSubmitOpen.value = true;
+};
+const submitWeek = async () => {
+  await store.submitWeek(submitNote.value.trim());
+  isSubmitOpen.value = false;
+};
 
 const stats = computed(() => [
   { title: "Logged", value: formatHours(totals.value.logged_minutes), hint: `of ${formatHours(totals.value.capacity_minutes)} capacity` },
@@ -84,10 +116,32 @@ const estimateState = (row) => {
         </div>
         <VBtn v-if="!isCurrentWeek" size="small" variant="tonal" @click="selectedDate = null; store.currentWeek()">This week</VBtn>
         <VSpacer />
-        <VBtn v-if="timePermission?.create" prepend-icon="tabler-clock-plus" @click="store.openEntry({ date: isCurrentWeek ? today : sheet?.window?.from })">
+        <VBtn
+          v-if="timePermission?.create"
+          prepend-icon="tabler-clock-plus"
+          :disabled="!canLogOn(isCurrentWeek ? today : sheet?.window?.to)"
+          @click="store.openEntry({ date: isCurrentWeek ? today : sheet?.window?.to })"
+        >
           Log time
         </VBtn>
       </VCardText>
+
+      <template v-if="week">
+        <VDivider />
+        <div class="week-status" :class="`is-${week.status.value}`">
+          <VChip size="small" variant="tonal" :color="weekState.color" :prepend-icon="weekState.icon">{{ week.status.label }}</VChip>
+          <span class="week-status__text">{{ weekText }}</span>
+          <span v-if="week.status.value === 'rejected' && week.note" class="week-status__note">“{{ week.note }}”</span>
+          <span v-if="lockedInWeek" class="week-status__lock">
+            <VIcon icon="tabler-lock" size="14" /> Time up to {{ shortDay(week.locked_until) }} is locked
+          </span>
+          <VSpacer />
+          <VBtn v-if="week.can_withdraw" size="small" variant="text" :loading="store.isWeekBusy" @click="store.withdrawWeek()">Take back</VBtn>
+          <VBtn v-if="week.can_submit" size="small" prepend-icon="tabler-send" :loading="store.isWeekBusy" @click="openSubmit">
+            {{ week.status.value === "rejected" ? "Submit again" : "Submit week" }}
+          </VBtn>
+        </div>
+      </template>
 
       <VDivider />
 
@@ -144,6 +198,7 @@ const estimateState = (row) => {
           <div v-for="day in visibleDays" :key="day.date" class="sheet-day">
             <div class="sheet-day__header">
               <span class="font-weight-medium">{{ dayTitle(day.date) }}</span>
+              <VIcon v-if="store.lockReason(day.date)" icon="tabler-lock" size="14" class="text-disabled" />
               <span class="sheet-day__total">{{ formatHours(day.logged_minutes) }} / {{ formatHours(day.capacity_minutes) }}</span>
               <IconBtn v-if="canLogOn(day.date)" size="small" aria-label="Log time on this day" @click="store.openEntry({ date: day.date })">
                 <VIcon icon="tabler-plus" size="18" />
@@ -153,11 +208,11 @@ const estimateState = (row) => {
               v-for="entry in day.entries"
               :key="entry.id"
               class="sheet-entry"
-              :class="{ 'is-editable': timePermission?.edit }"
-              role="button"
-              tabindex="0"
-              @click="timePermission?.edit && store.openEntry({ entry })"
-              @keydown.enter="timePermission?.edit && store.openEntry({ entry })"
+              :class="{ 'is-editable': canEditEntry(entry) }"
+              :role="canEditEntry(entry) ? 'button' : undefined"
+              :tabindex="canEditEntry(entry) ? 0 : undefined"
+              @click="canEditEntry(entry) && store.openEntry({ entry })"
+              @keydown.enter="canEditEntry(entry) && store.openEntry({ entry })"
             >
               <span class="code-key">{{ entry.task?.code }}</span>
               <span class="sheet-entry__text">
@@ -229,10 +284,58 @@ const estimateState = (row) => {
         </VCard>
       </VCol>
     </VRow>
+
+    <VDialog v-model="isSubmitOpen" max-width="460">
+      <VCard title="Submit this week">
+        <VCardText>
+          <p class="text-body-2 mb-4">
+            {{ formatHours(week?.logged_minutes) }} logged from {{ shortDay(week?.week_start) }} to {{ shortDay(week?.week_end) }}.
+            Entries in this week are locked until your approver decides or you take the week back.
+          </p>
+          <AppTextarea v-model="submitNote" label="Note for your approver (optional)" rows="2" auto-grow counter="1000" />
+        </VCardText>
+        <VCardActions class="px-6 pb-5">
+          <VSpacer />
+          <VBtn variant="text" @click="isSubmitOpen = false">Cancel</VBtn>
+          <VBtn variant="flat" prepend-icon="tabler-send" :loading="store.isWeekBusy" @click="submitWeek">Submit</VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
   </div>
 </template>
 
 <style scoped>
+.week-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 13px;
+  gap: 10px;
+  padding-block: 10px;
+  padding-inline: 20px;
+}
+
+.week-status.is-rejected {
+  background: rgba(var(--v-theme-warning), 0.06);
+}
+
+.week-status.is-approved {
+  background: rgba(var(--v-theme-success), 0.05);
+}
+
+.week-status__note {
+  color: var(--wm-muted);
+  font-style: italic;
+}
+
+.week-status__lock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--wm-muted);
+  font-size: 12px;
+  gap: 4px;
+}
+
 .sheet-stats {
   display: grid;
   gap: 12px;

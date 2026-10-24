@@ -11,6 +11,7 @@ import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
 import TaskDetailsPanel from "@/views/pages/task/task/TaskDetailsPanel.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
+import TaskTimerButton from "@/views/pages/time-tracking/TaskTimerButton.vue";
 import {
   avatarColor,
   dueHint,
@@ -230,6 +231,7 @@ watch(() => props.taskId, load);
             </div>
 
             <div class="d-flex align-center gap-2">
+              <TaskTimerButton :task="task" />
               <VBtn
                 :variant="task.abilities?.following ? 'tonal' : 'outlined'"
                 :prepend-icon="task.abilities?.following ? 'tabler-bell-ringing' : 'tabler-bell'"
