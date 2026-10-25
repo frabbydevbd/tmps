@@ -161,10 +161,38 @@ export const responseSummary = (meeting) => {
 export const isPast = (meeting) => new Date(meeting.ends_at) < new Date();
 export const isLive = (meeting) => new Date(meeting.starts_at) <= new Date() && new Date(meeting.ends_at) > new Date();
 
+// Requests --------------------------------------------------------------------
+
+/** Answers in a fixed order and color, for progress bars and legends. */
+export const REQUEST_ANSWERS = [
+  { key: "accepted", title: "Accepted", color: "success" },
+  { key: "tentative", title: "Maybe", color: "warning" },
+  { key: "declined", title: "Declined", color: "error" },
+  { key: "waiting", title: "Not answered", color: "secondary" },
+];
+
+/** "2 of 3 accepted · 1 not answered" */
+export const requestProgressText = (request) => {
+  if (!request?.counts) return "";
+  const { accepted, tentative, declined, waiting } = request.counts;
+
+  return [
+    `${accepted} of ${request.total} accepted`,
+    tentative ? `${tentative} maybe` : null,
+    declined ? `${declined} declined` : null,
+    waiting ? `${waiting} not answered` : null,
+  ].filter(Boolean).join(" · ");
+};
+
 // History ---------------------------------------------------------------------
 
 const EVENTS = {
   created: { label: "scheduled the meeting", icon: "tabler-calendar-plus", color: "primary" },
+  requested: { label: "sent the meeting request", icon: "tabler-send", color: "primary" },
+  confirmed: { label: "confirmed the meeting", icon: "tabler-calendar-check", color: "success" },
+  request_withdrawn: { label: "withdrew the request", icon: "tabler-calendar-x", color: "error" },
+  request_declined: { label: "declined, so the request closed", icon: "tabler-calendar-x", color: "error" },
+  request_expired: { label: "closed the request (not confirmed in time)", icon: "tabler-clock-x", color: "secondary" },
   updated: { label: "updated the meeting", icon: "tabler-edit", color: "info" },
   rescheduled: { label: "rescheduled the meeting", icon: "tabler-calendar-time", color: "warning" },
   series_updated: { label: "changed the series", icon: "tabler-repeat", color: "info" },

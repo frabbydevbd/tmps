@@ -5,6 +5,7 @@ import { toDateString } from "@/store/features/workload/Workload.js";
 import ActionItemDeferDialog from "@/views/pages/meeting/meeting/ActionItemDeferDialog.vue";
 import ActionItemTaskDialog from "@/views/pages/meeting/meeting/ActionItemTaskDialog.vue";
 import MeetingFeedbackCard from "@/views/pages/meeting/meeting/MeetingFeedbackCard.vue";
+import MeetingRequestCard from "@/views/pages/meeting/meeting/MeetingRequestCard.vue";
 import MeetingAgendaHistory from "@/views/pages/meeting/meeting/MeetingAgendaHistory.vue";
 import MeetingCarryForwardDialog from "@/views/pages/meeting/meeting/MeetingCarryForwardDialog.vue";
 import MeetingMinutes from "@/views/pages/meeting/meeting/MeetingMinutes.vue";
@@ -48,6 +49,7 @@ const past = computed(() => meeting.value && isPast(meeting.value));
 const started = computed(() => meeting.value && new Date(meeting.value.starts_at) <= new Date());
 const canManage = computed(() => !!(meeting.value?.abilities?.manage && meetingPermission.value?.edit && !isCancelled.value));
 const canRespond = computed(() => meeting.value?.abilities?.respond && !past.value && !isCancelled.value);
+const isRequest = computed(() => meeting.value?.status === "requested");
 const type = computed(() => meetingType(meeting.value?.type?.value));
 const people = computed(() => (meeting.value?.participants ?? []).map((row) => row.employee));
 const otherZone = computed(() => meeting.value && meeting.value.timezone !== browserTimezone);
@@ -267,7 +269,7 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             >
               {{ conference.provider === "zoom" ? "Start as host" : "Open in Calendar" }}
             </VBtn>
-            <div v-if="canRespond" class="rsvp" role="group" aria-label="Your reply">
+            <div v-if="canRespond && !isRequest" class="rsvp" role="group" aria-label="Your reply">
               <button
                 v-for="value in ['accepted', 'tentative', 'declined']"
                 :key="value"
@@ -345,12 +347,14 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
           </VBtn>
         </div>
       </VAlert>
-      <VAlert v-if="!isCancelled && canRespond && meeting.my_rsvp === 'invited'" type="info" variant="tonal" density="compact" icon="tabler-mail-question" class="mb-3">
+      <VAlert v-if="!isCancelled && !isRequest && canRespond && meeting.my_rsvp === 'invited'" type="info" variant="tonal" density="compact" icon="tabler-mail-question" class="mb-3">
         {{ meeting.organizer?.name }} invited you. Let them know if you can make it.
       </VAlert>
 
       <div class="detail-columns">
         <div class="d-flex flex-column gap-3 min-w-0">
+          <MeetingRequestCard v-if="isRequest" :meeting="meeting" />
+
           <VCard v-if="meeting.purpose || meeting.objectives || meeting.pre_reading">
             <VCardText class="prep">
               <template v-if="meeting.purpose">

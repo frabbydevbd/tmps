@@ -71,6 +71,7 @@ export const useMeetingStore = defineStore("MeetingStore", {
     meetings: {},
     meeting: null,
     summary: null,
+    requests: { waiting_for_me: [], my_requests: [] },
     activities: { data: [], meta: null },
     isLoading: false,
     isMeetingLoading: false,
@@ -172,7 +173,8 @@ export const useMeetingStore = defineStore("MeetingStore", {
 
     async cancel(meeting) {
       let scope = "this";
-      if (meeting.series_id) {
+      // A request is withdrawn as a whole.
+      if (meeting.series_id && meeting.status !== "requested") {
         scope = await askSeriesScope(`Cancel ${meeting.title}?`);
         if (!scope) return null;
       }
@@ -187,18 +189,48 @@ export const useMeetingStore = defineStore("MeetingStore", {
       return response.data;
     },
 
-    async respond(meeting, response, { askScope = true } = {}) {
+    async respond(meeting, response, { askScope = true, note = null } = {}) {
       let scope = "this";
-      if (meeting.series_id && askScope) {
+      // A request is answered once for the whole series.
+      if (meeting.series_id && askScope && meeting.status !== "requested") {
         scope = await askSeriesScope("Reply for", { allowAll: false });
         if (!scope) return null;
       }
-      const result = await request(`/meeting/meeting/${meeting.id}/rsvp`, { method: "POST", body: { response, scope } });
+      const result = await request(`/meeting/meeting/${meeting.id}/rsvp`, { method: "POST", body: { response, scope, note } });
       this.afterChange(result.data);
       this.fetchSummary().catch(() => {});
+      this.fetchRequests().catch(() => {});
+      if (meeting.status === "requested" && result.data.status === "scheduled") succesAlert("Accepted. The meeting is confirmed and on your calendar.");
+      else if (meeting.status === "requested" && result.data.status === "cancelled") succesAlert("Declined. The request is closed.");
       if (scope !== "this") this.get().catch(() => {});
 
       return result.data;
+    },
+
+    // Requests -----------------------------------------------------------------
+    /** Open requests waiting for the user's answer, and their own requests. */
+    async fetchRequests() {
+      const response = await $api("/meeting/requests");
+      this.requests = response.data;
+    },
+
+    /** Decline a request with a reason the organizer sees. */
+    async declineRequest(meeting) {
+      const answer = await askReason(`Decline ${meeting.title}?`, "The organizer sees your reason.");
+      if (!answer) return null;
+
+      return this.respond(meeting, "declined", { askScope: false, note: answer.reason });
+    },
+
+    /** Confirm a request: it goes on calendars and the call link is made. */
+    async confirmRequest(meeting, body) {
+      const response = await request(`/meeting/meeting/${meeting.id}/confirm`, { method: "POST", body });
+      succesAlert(response.message);
+      this.afterChange(response.data);
+      this.fetchRequests().catch(() => {});
+      this.fetchSummary().catch(() => {});
+
+      return response.data;
     },
 
     /** Create or update the meeting's Zoom or Google Meet call now, e.g. after a failure. */

@@ -33,6 +33,19 @@ const describe = (item) => {
       return `Your action item is ${details.days_overdue} day${details.days_overdue === 1 ? "" : "s"} overdue:`;
     case "action_escalated":
       return `${details.owner ?? "An"}'s action item is ${details.days_overdue} days overdue:`;
+    case "meeting_request":
+      return details.retimed ? "moved the time of a meeting request; please answer again:" : "asked you to a meeting:";
+    case "request_answered":
+      return (item.actor ? "" : `${details.by ?? "Someone"} `)
+        + ({ accepted: "accepted your meeting request:", tentative: "said maybe to your meeting request:", declined: "declined your meeting request:" }[details.response] ?? "answered your meeting request:");
+    case "request_all_answered":
+      return `Everyone answered (${details.counts?.accepted ?? 0} accepted) — ready to confirm:`;
+    case "meeting_confirmed":
+      return details.auto ? "accepted, so the meeting is confirmed:" : "confirmed the meeting:";
+    case "request_closed":
+      return "Meeting request closed:";
+    case "request_unconfirmed":
+      return "Starts within a day and is not confirmed yet:";
     default:
       return "updated";
   }
@@ -50,6 +63,12 @@ const ICONS = {
   overdue: ["tabler-alarm", "error"],
   action_overdue: ["tabler-alarm", "error"],
   action_escalated: ["tabler-alert-triangle", "error"],
+  meeting_request: ["tabler-mail-question", "primary"],
+  request_answered: ["tabler-message-check", "info"],
+  request_all_answered: ["tabler-checklist", "success"],
+  meeting_confirmed: ["tabler-calendar-check", "success"],
+  request_closed: ["tabler-calendar-x", "secondary"],
+  request_unconfirmed: ["tabler-hourglass", "warning"],
 };
 const iconOf = (item) => ICONS[item.kind] ?? ["tabler-bell", "secondary"];
 const isSystem = (item) => !item.actor;
@@ -152,8 +171,8 @@ onBeforeUnmount(() => store.stopPolling());
                 {{ describe(item) }}
                 <span class="font-mono task-code">{{ item.task?.code ?? item.meeting?.code }}</span>
               </div>
-              <div class="text-body-2 text-medium-emphasis text-truncate">{{ item.action_item?.title ?? item.task?.title }}</div>
-              <div v-if="item.meeting" class="text-caption text-medium-emphasis text-truncate">
+              <div class="text-body-2 text-medium-emphasis text-truncate">{{ item.action_item?.title ?? item.task?.title ?? item.meeting?.title }}</div>
+              <div v-if="item.action_item" class="text-caption text-medium-emphasis text-truncate">
                 From {{ item.meeting.title }}<template v-if="item.details?.deferrals"> · deferred {{ item.details.deferrals }}×</template>
               </div>
               <div v-if="item.details?.reason" class="text-caption text-medium-emphasis text-truncate">“{{ item.details.reason }}”</div>

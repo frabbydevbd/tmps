@@ -24,6 +24,7 @@ const people = computed(() => (props.meeting.participants ?? []).map((row) => ro
 const past = computed(() => isPast(props.meeting));
 const live = computed(() => isLive(props.meeting));
 const canRespond = computed(() => props.meeting.abilities?.respond && !past.value && props.meeting.status !== "cancelled");
+const isRequest = computed(() => props.meeting.status === "requested");
 const subtitle = computed(() =>
   [
     props.meeting.project ? props.meeting.project.code : null,
@@ -54,7 +55,7 @@ const open = () => router.push({ name: "meeting-meeting-id", params: { id: props
 </script>
 
 <template>
-  <VCard class="meeting-card" :class="{ 'is-cancelled': props.meeting.status === 'cancelled', 'is-past': past }">
+  <VCard class="meeting-card" :class="{ 'is-cancelled': props.meeting.status === 'cancelled', 'is-past': past, 'is-request': isRequest }">
     <div class="card-head" role="button" tabindex="0" @click="toggle" @keydown.enter="toggle">
       <div class="time-block" :class="`time-block--${type.color}`">
         <span class="time-block__time">{{ localTime(props.meeting.starts_at) }}</span>
@@ -71,6 +72,7 @@ const open = () => router.push({ name: "meeting-meeting-id", params: { id: props
           <VChip v-if="props.meeting.visibility?.value === 'confidential'" size="x-small" variant="outlined" prepend-icon="tabler-lock">Confidential</VChip>
           <VChip v-if="live" size="x-small" color="error" variant="flat">Now</VChip>
           <VChip v-if="props.meeting.status === 'cancelled'" size="x-small" color="error" variant="tonal">Cancelled</VChip>
+          <VChip v-if="isRequest" size="x-small" color="primary" variant="tonal" prepend-icon="tabler-send">Request · not confirmed</VChip>
         </div>
         <div class="text-body-2 text-medium-emphasis text-truncate mt-1">{{ subtitle }}</div>
         <div class="d-flex flex-wrap align-center gap-2 mt-2">
@@ -267,5 +269,9 @@ const open = () => router.push({ name: "meeting-meeting-id", params: { id: props
   margin-block-end: 6px;
   padding-block: 7px;
   padding-inline: 10px;
+}
+.meeting-card.is-request {
+  border: 1px dashed rgba(var(--v-theme-primary), 0.45);
+  box-shadow: none;
 }
 </style>
