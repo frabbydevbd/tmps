@@ -34,6 +34,7 @@ class DemoDataSeeder extends Seeder
             ReportDemoSeeder::class,
             FollowUpDemoSeeder::class,
             InsightDemoSeeder::class,
+            MeetingRequestDemoSeeder::class,
         ]);
     }
 }
