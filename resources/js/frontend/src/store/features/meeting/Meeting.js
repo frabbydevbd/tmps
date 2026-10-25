@@ -71,6 +71,7 @@ export const useMeetingStore = defineStore("MeetingStore", {
     meetings: {},
     meeting: null,
     summary: null,
+    requests: { waiting_for_me: [], my_requests: [] },
     activities: { data: [], meta: null },
     isLoading: false,
     isMeetingLoading: false,
@@ -172,7 +173,8 @@ export const useMeetingStore = defineStore("MeetingStore", {
 
     async cancel(meeting) {
       let scope = "this";
-      if (meeting.series_id) {
+      // A request is withdrawn as a whole.
+      if (meeting.series_id && meeting.status !== "requested") {
         scope = await askSeriesScope(`Cancel ${meeting.title}?`);
         if (!scope) return null;
       }
@@ -187,18 +189,48 @@ export const useMeetingStore = defineStore("MeetingStore", {
       return response.data;
     },
 
-    async respond(meeting, response, { askScope = true } = {}) {
+    async respond(meeting, response, { askScope = true, note = null } = {}) {
       let scope = "this";
-      if (meeting.series_id && askScope) {
+      // A request is answered once for the whole series.
+      if (meeting.series_id && askScope && meeting.status !== "requested") {
         scope = await askSeriesScope("Reply for", { allowAll: false });
         if (!scope) return null;
       }
-      const result = await request(`/meeting/meeting/${meeting.id}/rsvp`, { method: "POST", body: { response, scope } });
+      const result = await request(`/meeting/meeting/${meeting.id}/rsvp`, { method: "POST", body: { response, scope, note } });
       this.afterChange(result.data);
       this.fetchSummary().catch(() => {});
+      this.fetchRequests().catch(() => {});
+      if (meeting.status === "requested" && result.data.status === "scheduled") succesAlert("Accepted. The meeting is confirmed and on your calendar.");
+      else if (meeting.status === "requested" && result.data.status === "cancelled") succesAlert("Declined. The request is closed.");
       if (scope !== "this") this.get().catch(() => {});
 
       return result.data;
+    },
+
+    // Requests -----------------------------------------------------------------
+    /** Open requests waiting for the user's answer, and their own requests. */
+    async fetchRequests() {
+      const response = await $api("/meeting/requests");
+      this.requests = response.data;
+    },
+
+    /** Decline a request with a reason the organizer sees. */
+    async declineRequest(meeting) {
+      const answer = await askReason(`Decline ${meeting.title}?`, "The organizer sees your reason.");
+      if (!answer) return null;
+
+      return this.respond(meeting, "declined", { askScope: false, note: answer.reason });
+    },
+
+    /** Confirm a request: it goes on calendars and the call link is made. */
+    async confirmRequest(meeting, body) {
+      const response = await request(`/meeting/meeting/${meeting.id}/confirm`, { method: "POST", body });
+      succesAlert(response.message);
+      this.afterChange(response.data);
+      this.fetchRequests().catch(() => {});
+      this.fetchSummary().catch(() => {});
+
+      return response.data;
     },
 
     /** Create or update the meeting's Zoom or Google Meet call now, e.g. after a failure. */
@@ -225,9 +257,117 @@ export const useMeetingStore = defineStore("MeetingStore", {
       return response.data;
     },
 
-    async saveAgenda(meeting, items) {
-      const response = await request(`/meeting/meeting/${meeting.id}/agenda`, { method: "PUT", body: { items } });
+    /**
+     * Save the agenda as a new version. Sending the version it was edited
+     * from stops a save over someone else's newer agenda; then the latest is
+     * loaded so nothing is overwritten.
+     */
+    async saveAgenda(meeting, items, note = null) {
+      try {
+        const response = await request(`/meeting/meeting/${meeting.id}/agenda`, {
+          method: "PUT",
+          body: { items, base_version: meeting.agenda_version ?? 0, note },
+        });
+        this.afterChange(response.data);
+
+        return response.data;
+      } catch (error) {
+        if (error.status === 409) await this.fetchMeeting(meeting.id);
+        throw error;
+      }
+    },
+
+    async fetchAgendaVersions(meeting) {
+      const response = await $api(`/meeting/meeting/${meeting.id}/agenda/versions`);
+
+      return response.data;
+    },
+
+    async restoreAgendaVersion(meeting, version) {
+      const response = await request(`/meeting/meeting/${meeting.id}/agenda/versions/${version}/restore`, { method: "POST" });
+      succesAlert(response.message);
       this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async addPrepItem(meeting, item) {
+      const response = await request(`/meeting/meeting/${meeting.id}/preparation-items`, { method: "POST", body: item });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async updatePrepItem(meeting, item, changes) {
+      const response = await request(`/meeting/meeting/${meeting.id}/preparation-items/${item.id}`, { method: "PUT", body: changes });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async removePrepItem(meeting, item) {
+      const response = await request(`/meeting/meeting/${meeting.id}/preparation-items/${item.id}`, { method: "DELETE" });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async fetchMinutes(meeting) {
+      const response = await $api(`/meeting/meeting/${meeting.id}/minutes`);
+
+      return response.data;
+    },
+
+    /** Save the draft's summary and discussion; a stale lock_version reloads the meeting. */
+    async saveMinutes(meeting, body) {
+      try {
+        const response = await request(`/meeting/meeting/${meeting.id}/minutes`, { method: "PUT", body });
+        await this.fetchMeeting(meeting.id);
+        this.fetchActivities(meeting.id).catch(() => {});
+
+        return response.data;
+      } catch (error) {
+        if (error.status === 409) await this.fetchMeeting(meeting.id);
+        throw error;
+      }
+    },
+
+    /** submit, approve, return or revise. */
+    async minutesAction(meeting, action, body = {}) {
+      const response = await request(`/meeting/meeting/${meeting.id}/minutes/${action}`, { method: "POST", body });
+      succesAlert(response.message);
+      await this.fetchMeeting(meeting.id);
+      this.fetchActivities(meeting.id).catch(() => {});
+
+      return response.data;
+    },
+
+    async saveOutcome(meeting, kind, item, body) {
+      const url = item ? `/meeting/meeting/${meeting.id}/${kind}/${item.id}` : `/meeting/meeting/${meeting.id}/${kind}`;
+      const response = await request(url, { method: item ? "PUT" : "POST", body });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async removeOutcome(meeting, kind, item) {
+      const response = await request(`/meeting/meeting/${meeting.id}/${kind}/${item.id}`, { method: "DELETE" });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    async fetchCarryForward(meeting) {
+      const response = await request(`/meeting/meeting/${meeting.id}/carry-forward`);
+
+      return response.data;
+    },
+
+    /** Copy the chosen open items of the previous occurrence here. Returns { carried, skipped }. */
+    async carryForward(meeting, itemIds) {
+      const response = await request(`/meeting/meeting/${meeting.id}/carry-forward`, { method: "POST", body: { item_ids: itemIds } });
+      this.afterChange(response.data.meeting);
+      if (!response.data.skipped?.length) succesAlert(response.message);
 
       return response.data;
     },
@@ -241,6 +381,15 @@ export const useMeetingStore = defineStore("MeetingStore", {
 
     async updateActionItem(meeting, item, changes) {
       const response = await request(`/meeting/meeting/${meeting.id}/action-items/${item.id}`, { method: "PUT", body: changes });
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
+    /** Push an action item to a later date; the reason is kept in its history. */
+    async deferActionItem(meeting, item, body) {
+      const response = await $api(`/meeting/meeting/${meeting.id}/action-items/${item.id}/defer`, { method: "POST", body });
+      succesAlert(response.message);
       this.afterChange(response.data);
 
       return response.data;

@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[ObservedBy([MeetingObserver::class])]
 class Meeting extends Model
@@ -45,6 +46,21 @@ class Meeting extends Model
     ];
 
     public const STATUS_SCHEDULED = 'scheduled';
+
+    /**
+     * Waiting for people to accept; no calendar event or video call yet.
+     */
+    public const STATUS_REQUESTED = 'requested';
+
+    /**
+     * Confirms itself when the only other person accepts.
+     */
+    public const CONFIRM_AUTO = 'auto';
+
+    /**
+     * The organizer confirms once people have answered.
+     */
+    public const CONFIRM_ORGANIZER = 'organizer';
 
     public const STATUS_CANCELLED = 'cancelled';
 
@@ -87,6 +103,19 @@ class Meeting extends Model
      */
     public ?array $visibleTaskIds = null;
 
+    /**
+     * Readiness worked out from the preparation rules, computed for the detail response only.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $readiness = null;
+
+    /**
+     * Unresolved action items of the previous occurrence not yet carried here,
+     * computed for people who run the meeting.
+     */
+    public ?int $carryForwardCount = null;
+
     protected function casts(): array
     {
         return [
@@ -100,12 +129,17 @@ class Meeting extends Model
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'requested_at' => 'datetime',
+            'confirmed_at' => 'datetime',
+            'request_answered_at' => 'datetime',
+            'request_reminded_at' => 'datetime',
             'reminder_sent_at' => 'datetime',
             'conference_host_url' => 'encrypted',
             'conference_passcode' => 'encrypted',
             'conference_synced_at' => 'datetime',
             'calendar_synced_at' => 'datetime',
             'lock_version' => 'integer',
+            'agenda_version' => 'integer',
         ];
     }
 
@@ -154,9 +188,54 @@ class Meeting extends Model
         return $this->hasMany(MeetingActionItem::class)->orderBy('id');
     }
 
+    public function preparationItems(): HasMany
+    {
+        return $this->hasMany(MeetingPreparationItem::class)->orderBy('position')->orderBy('id');
+    }
+
+    public function agendaVersions(): HasMany
+    {
+        return $this->hasMany(MeetingAgendaVersion::class);
+    }
+
+    public function minutes(): HasOne
+    {
+        return $this->hasOne(MeetingMinutes::class);
+    }
+
+    public function feedback(): HasMany
+    {
+        return $this->hasMany(MeetingFeedback::class);
+    }
+
+    public function decisions(): HasMany
+    {
+        return $this->hasMany(MeetingDecision::class)->orderBy('id');
+    }
+
+    public function risks(): HasMany
+    {
+        return $this->hasMany(MeetingRisk::class)->orderBy('id');
+    }
+
+    /**
+     * Minutes are editable while they are a draft, which they are until first submitted.
+     */
+    public function minutesStatus(): string
+    {
+        $minutes = $this->relationLoaded('minutes') ? $this->minutes : $this->minutes()->first();
+
+        return $minutes?->status ?? MeetingMinutes::STATUS_DRAFT;
+    }
+
     public function activities(): HasMany
     {
         return $this->hasMany(MeetingActivity::class);
+    }
+
+    public function isRequested(): bool
+    {
+        return $this->status === self::STATUS_REQUESTED;
     }
 
     public function isCancelled(): bool
@@ -170,7 +249,7 @@ class Meeting extends Model
      */
     public function needsCalendarEvent(): bool
     {
-        return ! $this->isCancelled() && $this->conference_provider !== 'google_meet';
+        return ! $this->isCancelled() && ! $this->isRequested() && $this->conference_provider !== 'google_meet';
     }
 
     public function hasStarted(): bool

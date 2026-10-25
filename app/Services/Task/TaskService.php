@@ -9,6 +9,7 @@ use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\Project\Project;
+use App\Models\Project\ProjectMilestone;
 use App\Models\Task\Task;
 use App\Models\Task\TaskStatus;
 use App\Models\Task\TaskTag;
@@ -34,12 +35,14 @@ final class TaskService
      */
     private const TRACKED_FIELDS = [
         'title', 'description', 'acceptance_criteria', 'priority', 'start_date', 'due_date',
-        'estimate_minutes', 'story_points', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id',
+        'estimate_minutes', 'story_points', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'milestone_id', 'assignee_id', 'reviewer_id',
     ];
 
     public function __construct(
         protected TaskActivityService $activityService,
         protected TaskOrgUnitService $orgUnits,
+        protected TaskCustomFieldService $customFields,
+        protected TaskNotifier $notifier,
     ) {}
 
     public function getAllTask(array $data): LengthAwarePaginator
@@ -296,7 +299,12 @@ final class TaskService
                 $this->assertProjectAcceptsTasks($data['project_id']);
             } elseif ($parent?->project_id) {
                 $data['project_id'] = $parent->project_id;
+                // A subtask joins its parent's milestone unless one was chosen.
+                if (! array_key_exists('milestone_id', $data) && $parent->milestone_id && ! $parent->milestone?->isCompleted()) {
+                    $data['milestone_id'] = $parent->milestone_id;
+                }
             }
+            $this->assertMilestoneFits($data['milestone_id'] ?? null, $data['project_id'] ?? null);
             $data['priority'] ??= Task::PRIORITY_MEDIUM;
             $depth = $parent ? $this->depthOf($parent) + 1 : 1;
             if ($depth + ($subtasks ? 1 : 0) > Task::MAX_DEPTH) {
@@ -328,6 +336,7 @@ final class TaskService
                         'company_id' => $task->company_id,
                         'parent_id' => $task->id,
                         'project_id' => $task->project_id,
+                        'milestone_id' => $task->milestone_id,
                         'title' => $subtask['title'],
                         'priority' => $subtask['priority'] ?? $task->priority,
                         'estimate_minutes' => $subtask['estimate_minutes'] ?? null,
@@ -342,6 +351,10 @@ final class TaskService
 
                 return $task;
             });
+
+            $this->notifier->peopleChanged($task, null, null, $memberIds);
+            Task::where('parent_id', $task->id)->whereNotNull('assignee_id')->get()
+                ->each(fn (Task $child) => $this->notifier->peopleChanged($child, null, null));
 
             return $this->showTask($task);
         });
@@ -513,6 +526,7 @@ final class TaskService
             'assignee_id' => $assigneeId,
             'reviewer_id' => $reviewerId,
             'project_id' => $original->project?->acceptsTasks() ? $original->project_id : null,
+            'milestone_id' => $original->project?->acceptsTasks() && $original->milestone && ! $original->milestone->isCompleted() ? $original->milestone_id : null,
             'task_status_id' => $statusId,
             'origin_type' => Task::ORIGIN_DUPLICATE,
             'origin_id' => $original->id,
@@ -531,6 +545,7 @@ final class TaskService
         if (! empty($options['include_checklist'])) {
             $this->createChecklist($copy, $original->checklistItems()->pluck('title')->all());
         }
+        $this->customFields->copyValues($original, $copy);
         $this->orgUnits->sync($copy);
         if (! empty($options['include_subtasks'])) {
             $original->children()->accessible()->whereNull('tasks.archived_at')->orderBy('tasks.id')->get()
@@ -561,10 +576,16 @@ final class TaskService
             'children' => fn ($query) => $query->accessible()
                 ->with(['status:id,name,category,color', 'assignee:id,name,code,image'])
                 ->select('id', 'code', 'title', 'parent_id', 'task_status_id', 'assignee_id', 'priority', 'due_date', 'archived_at'),
-        ])->loadCount([...$this->progressCounts(), 'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes()])
+        ])->loadCount([
+            ...$this->progressCounts(),
+            'blockedBy as all_blockers_count' => fn (Builder $q) => $q->withoutGlobalScopes(),
+            'comments' => fn (Builder $q) => $q->whereNull('deleted_at'),
+            'attachments' => fn (Builder $q) => $q->whereNull('deleted_at'),
+        ])
             ->loadSum('timeEntries as logged_minutes', 'minutes');
 
         $task->allowedStatusOptions = $this->allowedStatuses($task);
+        $task->customFieldValues = $this->customFields->fieldsForTask($task);
         $task->latestReview = $task->activities()->with('user:id,name,image,email')
             ->whereIn('event', self::REVIEW_EVENTS)->latest('id')->first();
 
@@ -607,10 +628,13 @@ final class TaskService
         $fields = array_intersect_key($data, array_flip(self::TRACKED_FIELDS));
         unset($fields['branch_id'], $fields['department_id'], $fields['team_id']);
 
+        $oldAssigneeId = $task->assignee_id;
+        $oldReviewerId = $task->reviewer_id;
+        $addedMemberIds = $memberIds === null ? [] : array_values(array_diff($memberIds, $task->members()->pluck('employees.id')->all()));
         $newEmployeeIds = array_filter([
             array_key_exists('assignee_id', $fields) && $fields['assignee_id'] !== $task->assignee_id ? $fields['assignee_id'] : null,
             array_key_exists('reviewer_id', $fields) && $fields['reviewer_id'] !== $task->reviewer_id ? $fields['reviewer_id'] : null,
-            ...array_diff($memberIds ?? [], $task->members()->pluck('employees.id')->all()),
+            ...$addedMemberIds,
             ...array_diff($followerIds ?? [], $task->followers()->pluck('employees.id')->all()),
         ]);
         $this->assertAssignableEmployees($newEmployeeIds);
@@ -635,6 +659,14 @@ final class TaskService
 
             if (! empty($fields['project_id']) && $fields['project_id'] !== $locked->project_id) {
                 $this->assertProjectAcceptsTasks($fields['project_id']);
+            }
+
+            // Moving to another project drops a milestone of the old one.
+            $projectId = array_key_exists('project_id', $fields) ? $fields['project_id'] : $locked->project_id;
+            if (array_key_exists('milestone_id', $fields) && $fields['milestone_id'] !== $locked->milestone_id) {
+                $this->assertMilestoneFits($fields['milestone_id'], $projectId);
+            } elseif ($locked->milestone_id && $projectId !== $locked->project_id) {
+                $fields['milestone_id'] = null;
             }
 
             $task->fill($fields);
@@ -667,7 +699,9 @@ final class TaskService
             }
         });
 
-        return $this->showTask($task->refresh());
+        $this->notifier->peopleChanged($task->refresh(), $oldAssigneeId, $oldReviewerId, $addedMemberIds);
+
+        return $this->showTask($task);
     }
 
     /**
@@ -786,7 +820,8 @@ final class TaskService
 
     private function moveTask(Task $task, int $statusId, ?string $reason, ?string $reviewEvent = null): Task
     {
-        DB::transaction(function () use ($task, $statusId, $reason, $reviewEvent) {
+        $move = null;
+        DB::transaction(function () use ($task, $statusId, $reason, $reviewEvent, &$move) {
             $locked = Task::withoutGlobalScopes()->with('status')->lockForUpdate()->findOrFail($task->id);
             $from = $locked->status;
             $to = TaskStatus::findOrFail($statusId);
@@ -838,7 +873,10 @@ final class TaskService
                     'to' => ['id' => $to->id, 'name' => $to->name],
                 ],
             ], $reason);
+            $move = [$from, $to, $event];
         });
+
+        $this->notifier->statusChanged($task->refresh(), ...$move, reason: $reason);
 
         if ($task->recurrence_id && $task->status()->first()?->isClosed()) {
             app(TaskRecurrenceService::class)->handleOccurrenceClosed($task->refresh());
@@ -1015,7 +1053,7 @@ final class TaskService
      */
     private function normalizeIds(array $data): array
     {
-        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'assignee_id', 'reviewer_id', 'template_id'] as $field) {
+        foreach (['company_id', 'branch_id', 'department_id', 'team_id', 'parent_id', 'project_id', 'milestone_id', 'assignee_id', 'reviewer_id', 'template_id'] as $field) {
             if (array_key_exists($field, $data)) {
                 $data[$field] = $data[$field] === null ? null : (int) $data[$field];
             }
@@ -1067,6 +1105,25 @@ final class TaskService
 
         if (! $project->acceptsTasks()) {
             throw ValidationException::withMessages(['project_id' => 'This project is archived or closed and cannot take new tasks.']);
+        }
+    }
+
+    /**
+     * A milestone must be an open milestone of the task's project.
+     */
+    private function assertMilestoneFits(?int $milestoneId, ?int $projectId): void
+    {
+        if (! $milestoneId) {
+            return;
+        }
+
+        $milestone = ProjectMilestone::find($milestoneId);
+        if (! $milestone || $milestone->project_id !== $projectId) {
+            throw ValidationException::withMessages(['milestone_id' => 'The milestone must belong to the task\'s project.']);
+        }
+
+        if ($milestone->isCompleted()) {
+            throw ValidationException::withMessages(['milestone_id' => 'This milestone is completed. Reopen it before adding tasks.']);
         }
     }
 
@@ -1219,6 +1276,7 @@ final class TaskService
             'team_id' => Team::class,
             'parent_id' => Task::class,
             'project_id' => Project::class,
+            'milestone_id' => ProjectMilestone::class,
             default => null,
         };
 
@@ -1335,9 +1393,11 @@ final class TaskService
             'company:id,name',
             'status:id,name,category,color',
             'assignee:id,name,code,image',
+            'reviewer:id,name,code,image',
             'tags:id,name,color',
             'parent' => fn ($query) => $query->accessible()->select('id', 'code', 'title'),
             'project:id,code,name',
+            'milestone:id,name,due_date,completed_at',
             'createdBy:id,name,image,email',
             'updatedBy:id,name,image,email',
         ];

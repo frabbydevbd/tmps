@@ -354,8 +354,7 @@ final class MyWorkService
 
     /**
      * The person's projects as goals: projects they manage or belong to that
-     * are not closed or archived, with the task figures the portal derives
-     * project health from.
+     * are not closed or archived, with their task figures and health.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -371,9 +370,9 @@ final class MyWorkService
             ->orderByRaw('CASE WHEN projects.planned_end_date IS NULL THEN 1 ELSE 0 END')
             ->orderBy('projects.planned_end_date')
             ->limit(20)
-            ->get(['id', 'code', 'name', 'status', 'manager_id', 'planned_end_date']);
+            ->get();
 
-        $stats = $this->projects->taskStats($projects->pluck('id')->all(), true);
+        $this->projects->addFigures($projects);
         $myOpen = Task::query()->open()
             ->where('tasks.assignee_id', $employee->id)
             ->whereIn('tasks.project_id', $projects->pluck('id')->all() ?: [0])
@@ -389,7 +388,8 @@ final class MyWorkService
             'role' => $project->manager_id === $employee->id ? 'manager' : 'member',
             'planned_end_date' => $project->planned_end_date?->toDateString(),
             'archived_at' => null,
-            'task_stats' => $stats[$project->id],
+            'task_stats' => $project->taskStats,
+            'health' => $project->health,
             'my_open_tasks' => (int) ($myOpen[$project->id] ?? 0),
         ])->all();
     }

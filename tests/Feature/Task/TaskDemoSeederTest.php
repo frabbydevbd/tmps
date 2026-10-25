@@ -23,8 +23,9 @@ test('demo data builds tasks in every lifecycle state with history', function ()
 
     $tasks = Task::withoutGlobalScopes()->with('status')->get();
     // 29 from TaskDemoSeeder plus 11 from MyWorkDemoSeeder.
-    // 40 from the task demo plus one converted from a meeting action item.
-    expect($tasks)->toHaveCount(41)
+    // 40 from the task demo, one converted from a meeting action item and
+    // one assigned in the collaboration demo, plus 2 not-started tasks from InsightDemoSeeder.
+    expect($tasks)->toHaveCount(44)
         ->and($tasks->pluck('status.category')->unique()->sort()->values()->all())
         ->toBe(['cancelled', 'done', 'in_progress', 'review', 'todo'])
         ->and($tasks->whereNotNull('archived_at'))->toHaveCount(1)
@@ -92,7 +93,8 @@ test('running the demo seeder twice does not duplicate data', function () {
     $this->seed(DemoDataSeeder::class);
     $this->seed(TaskDemoSeeder::class);
 
-    expect(Task::withoutGlobalScopes()->count())->toBe(41)
+    // 42 from the task and project demos, plus 2 not-started tasks from InsightDemoSeeder.
+    expect(Task::withoutGlobalScopes()->count())->toBe(44)
         ->and(DB::table('task_checklist_items')->count())->toBe(30)
         ->and(DB::table('task_dependencies')->count())->toBe(5)
         ->and(User::where('email', 'like', 'demo.%@tmps.test')->count())->toBe(2);
@@ -134,8 +136,9 @@ test('demo data gives the demo logins saved views for each layout', function () 
     $manager = User::where('email', 'demo.manager@tmps.test')->first();
     $views = TaskSavedView::where('user_id', $manager->id)->get();
 
-    expect($views)->toHaveCount(5)
-        ->and($views->pluck('layout')->unique()->sort()->values()->all())->toBe(['board', 'list', 'timeline'])
+    // TaskViewDemoSeeder adds 5 for the manager and 2 for the member; SharedViewDemoSeeder 3 and 1 more.
+    expect($views)->toHaveCount(8)
+        ->and($views->pluck('layout')->unique()->sort()->values()->all())->toBe(['board', 'calendar', 'list', 'table', 'timeline'])
         ->and($views->firstWhere('name', 'Portal plan')->filters)->toHaveKey('project_id')
-        ->and(TaskSavedView::count())->toBe(7);
+        ->and(TaskSavedView::count())->toBe(11);
 });

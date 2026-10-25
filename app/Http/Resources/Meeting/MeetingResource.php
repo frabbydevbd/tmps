@@ -4,6 +4,11 @@ namespace App\Http\Resources\Meeting;
 
 use App\Http\Resources\CreatedOrUpdatedByResource;
 use App\Models\Meeting\Meeting;
+use App\Models\Meeting\MeetingDecision;
+use App\Models\Meeting\MeetingRisk;
+use App\Models\Task\TaskStatus;
+use App\Models\User;
+use App\Services\Meeting\MeetingRequestService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -78,6 +83,15 @@ class MeetingResource extends JsonResource
             ),
             'visibility' => ['value' => $this->visibility, 'label' => Meeting::VISIBILITIES[$this->visibility] ?? $this->visibility],
             'status' => $this->status,
+            'request' => $this->when($this->confirmation !== null, fn () => [
+                'mode' => $this->confirmation,
+                'requested_at' => $this->requested_at,
+                'confirmed_at' => $this->confirmed_at,
+                'confirmed_by' => $this->confirmed_by ? User::whereKey($this->confirmed_by)->value('name') : null,
+                ...($this->resource->isRequested() && $this->resource->relationLoaded('participants')
+                    ? app(MeetingRequestService::class)->summary($this->resource)
+                    : []),
+            ]),
             'cancelled_at' => $this->cancelled_at,
             'cancel_reason' => $this->cancel_reason,
             'series_id' => $this->series_id,
@@ -111,8 +125,56 @@ class MeetingResource extends JsonResource
                 'owner_id' => $item->owner_id,
                 'owner' => $person($item->owner),
                 'duration_minutes' => $item->duration_minutes,
+                'discussion' => $item->discussion,
             ])),
             'agenda_minutes' => $this->when($agendaMinutes !== null, $agendaMinutes),
+            'agenda_version' => $this->agenda_version,
+            'minutes_status' => $this->whenLoaded('minutes', fn () => $this->resource->minutesStatus()),
+            'decisions' => $this->whenLoaded('decisions', fn () => $this->decisions->map(fn ($decision) => [
+                'id' => $decision->id,
+                'statement' => $decision->statement,
+                'rationale' => $decision->rationale,
+                'owner_id' => $decision->owner_id,
+                'owner' => $person($decision->owner),
+                'agenda_item_id' => $decision->agenda_item_id,
+                'decided_on' => $decision->decided_on?->toDateString(),
+                'status' => ['value' => $decision->status, 'label' => MeetingDecision::STATUSES[$decision->status] ?? $decision->status],
+                'task' => $decision->task ? [
+                    'code' => $decision->task->code,
+                    ...($decision->task_visible ? [
+                        'id' => $decision->task->id,
+                        'title' => $decision->task->title,
+                        'status' => $decision->task->status ? ['name' => $decision->task->status->name, 'color' => $decision->task->status->color] : null,
+                    ] : []),
+                ] : null,
+            ])->values()),
+            'risks' => $this->whenLoaded('risks', fn () => $this->risks->map(fn ($risk) => [
+                'id' => $risk->id,
+                'kind' => ['value' => $risk->kind, 'label' => MeetingRisk::KINDS[$risk->kind] ?? $risk->kind],
+                'title' => $risk->title,
+                'description' => $risk->description,
+                'severity' => ['value' => $risk->severity, 'label' => MeetingRisk::SEVERITIES[$risk->severity] ?? $risk->severity],
+                'owner_id' => $risk->owner_id,
+                'owner' => $person($risk->owner),
+                'agenda_item_id' => $risk->agenda_item_id,
+                'status' => ['value' => $risk->status, 'label' => MeetingRisk::STATUSES[$risk->status] ?? $risk->status],
+                'resolved_at' => $risk->resolved_at,
+            ])->values()),
+            'preparation' => $this->whenLoaded('preparationItems', fn () => $this->preparationItems->map(fn ($item) => [
+                'id' => $item->id,
+                'title' => $item->title,
+                'owner_id' => $item->owner_id,
+                'owner' => $person($item->owner),
+                'is_required' => $item->is_required,
+                'is_done' => $item->is_done,
+                'done_at' => $item->done_at,
+                'doneBy' => $item->doneBy ? new CreatedOrUpdatedByResource($item->doneBy) : null,
+                // The owner may tick their own item even without running the meeting.
+                'can_tick' => ($this->resource->abilities['manage'] ?? false)
+                    || ($employeeId && $item->owner_id === $employeeId && ! $this->resource->isCancelled()),
+            ])->values()),
+            'readiness' => $this->when($this->resource->relationLoaded('preparationItems'), fn () => $this->resource->readiness),
+            'carry_forward_count' => $this->when($this->resource->carryForwardCount !== null, fn () => $this->resource->carryForwardCount),
             'agenda_overrun_minutes' => $this->when($agendaMinutes !== null, fn () => max(0, $agendaMinutes - $this->resource->durationMinutes())),
             'action_items' => $this->whenLoaded('actionItems', fn () => $this->actionItems->map(fn ($item) => [
                 'id' => $item->id,
@@ -120,7 +182,33 @@ class MeetingResource extends JsonResource
                 'assignee_id' => $item->assignee_id,
                 'assignee' => $person($item->assignee),
                 'due_date' => $item->due_date?->toDateString(),
+                'effective_due_date' => $item->effectiveDueDate(),
                 'converted_at' => $item->converted_at,
+                'deferral_count' => $item->deferral_count,
+                'deferrals' => $item->relationLoaded('deferrals') ? $item->deferrals->map(fn ($deferral) => [
+                    'from_date' => $deferral->from_date?->toDateString(),
+                    'to_date' => $deferral->to_date->toDateString(),
+                    'reason' => $deferral->reason,
+                    'by' => $deferral->user?->name,
+                    'at' => $deferral->created_at,
+                ])->values() : [],
+                // The highest level sent for the current due date.
+                'escalation' => $item->relationLoaded('escalations') ? $item->escalations
+                    ->filter(fn ($row) => $row->due_date->toDateString() === $item->effectiveDueDate())
+                    ->sortByDesc('level')->map(fn ($row) => ['level' => $row->level, 'days_overdue' => $row->days_overdue, 'at' => $row->created_at])
+                    ->first() : null,
+                'can_defer' => ! $this->resource->isCancelled()
+                    && ! in_array($item->task?->status?->category, TaskStatus::CLOSED_CATEGORIES, true)
+                    && (($this->resource->abilities['manage'] ?? false) || ($employeeId && $item->assignee_id === $employeeId)),
+                'carried_from' => $item->relationLoaded('carriedFrom') && $item->carriedFrom?->meeting ? [
+                    'meeting_id' => $item->carriedFrom->meeting->id,
+                    'meeting_code' => $item->carriedFrom->meeting->code,
+                    'starts_at' => $item->carriedFrom->meeting->starts_at->toIso8601String(),
+                ] : null,
+                'carried_to' => $item->relationLoaded('carriedTo') ? $item->carriedTo->map(fn ($copy) => [
+                    'meeting_id' => $copy->meeting?->id,
+                    'meeting_code' => $copy->meeting?->code,
+                ])->values() : [],
                 'task' => $item->task ? [
                     'id' => $item->task->id,
                     'code' => $item->task->code,

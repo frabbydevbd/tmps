@@ -2,6 +2,7 @@
 import { usePermissionStore } from "@/store/Permission.js";
 import { useMeetingStore } from "@/store/features/meeting/Meeting.js";
 import MeetingCalendar from "@/views/pages/meeting/meeting/MeetingCalendar.vue";
+import MeetingRequestsPanel from "@/views/pages/meeting/meeting/MeetingRequestsPanel.vue";
 import MeetingCard from "@/views/pages/meeting/meeting/MeetingCard.vue";
 import MeetingFormDrawer from "@/views/pages/meeting/meeting/MeetingFormDrawer.vue";
 import {
@@ -104,7 +105,8 @@ const groups = computed(() => {
   return result;
 });
 
-const waiting = computed(() => meetings.value.filter((meeting) => meeting.my_rsvp === "invited" && !isPast(meeting) && meeting.status !== "cancelled").slice(0, 6));
+// Requests have their own panel above.
+const waiting = computed(() => meetings.value.filter((meeting) => meeting.my_rsvp === "invited" && !isPast(meeting) && meeting.status === "scheduled").slice(0, 6));
 const byType = computed(() => {
   const counts = {};
   meetings.value.filter((meeting) => meeting.status !== "cancelled").forEach((meeting) => {
@@ -212,6 +214,8 @@ onBeforeUnmount(() => {
         </div>
       </VCardText>
     </VCard>
+
+    <MeetingRequestsPanel v-if="!props.projectId" />
 
     <VProgressLinear v-if="meetingStore.isLoading" indeterminate height="2" class="mb-2" />
 

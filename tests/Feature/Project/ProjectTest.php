@@ -287,6 +287,7 @@ test('progress is done divided by all tasks except cancelled ones; archived task
             'done' => 2,
             'cancelled' => 1,
             'overdue' => 1,
+            'overdue_urgent' => 0,
             'blocked' => 1,
             'percent' => 40,
         ]);

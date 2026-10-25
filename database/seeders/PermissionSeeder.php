@@ -305,6 +305,12 @@ class PermissionSeeder extends Seeder
             'slug' => 'task.destroy',
         ]);
 
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskManage->id,
+            'name' => 'Share Task Views',
+            'slug' => 'task-view.share',
+        ]);
+
         $projectManage = PermissionGroup::updateOrCreate([
             'name' => 'Project Management',
         ]);
@@ -338,6 +344,34 @@ class PermissionSeeder extends Seeder
             'name' => 'Archive Project',
             'slug' => 'project.destroy',
         ]);
+
+        $projectBudget = PermissionGroup::updateOrCreate([
+            'name' => 'Project Budget',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectBudget->id,
+            'name' => 'See Project Budgets and Costs',
+            'slug' => 'project-budget.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $projectBudget->id,
+            'name' => 'Manage Project Budgets and Costs',
+            'slug' => 'project-budget.edit',
+        ]);
+
+        $projectTemplateManage = PermissionGroup::updateOrCreate([
+            'name' => 'Project Template Management',
+        ]);
+
+        foreach (['access' => 'Access', 'create' => 'Create', 'edit' => 'Edit', 'destroy' => 'Destroy'] as $action => $label) {
+            Permission::updateOrCreate([
+                'permission_group_id' => $projectTemplateManage->id,
+                'name' => "{$label} Project Template",
+                'slug' => "project-template.{$action}",
+            ]);
+        }
 
         $taskStatusManage = PermissionGroup::updateOrCreate([
             'name' => 'Task Status Management',
@@ -395,6 +429,44 @@ class PermissionSeeder extends Seeder
             'slug' => 'task-template.destroy',
         ]);
 
+        $taskCustomFieldManage = PermissionGroup::updateOrCreate([
+            'name' => 'Task Custom Field Management',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Access Task Custom Fields',
+            'slug' => 'task-custom-field.access',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Create Task Custom Field',
+            'slug' => 'task-custom-field.create',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Edit Task Custom Field',
+            'slug' => 'task-custom-field.edit',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskCustomFieldManage->id,
+            'name' => 'Destroy Task Custom Field',
+            'slug' => 'task-custom-field.destroy',
+        ]);
+
+        $reports = PermissionGroup::updateOrCreate([
+            'name' => 'Reports',
+        ]);
+
+        Permission::updateOrCreate([
+            'permission_group_id' => $reports->id,
+            'name' => 'View and Export Reports',
+            'slug' => 'report.access',
+        ]);
+
         $workloadManage = PermissionGroup::updateOrCreate([
             'name' => 'Workload Management',
         ]);
@@ -438,6 +510,18 @@ class PermissionSeeder extends Seeder
             'name' => 'Delete Own Time Entries',
             'slug' => 'time-entry.destroy',
         ]);
+
+        foreach ([
+            'timesheet.approve' => 'Approve Timesheets of People I Supervise',
+            'all.timesheet.access' => 'Approve Any Timesheet in My Companies',
+            'timesheet.lock' => 'Lock Time Periods',
+        ] as $slug => $name) {
+            Permission::updateOrCreate([
+                'permission_group_id' => $timeTracking->id,
+                'name' => $name,
+                'slug' => $slug,
+            ]);
+        }
 
         $meetingManage = PermissionGroup::updateOrCreate([
             'name' => 'Meeting Management',

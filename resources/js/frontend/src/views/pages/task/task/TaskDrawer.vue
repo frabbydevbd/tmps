@@ -3,8 +3,11 @@ import { usePermissionStore } from "@/store/Permission.js";
 import { useTaskStore } from "@/store/features/task/Task.js";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
+import TaskAttachmentsCard from "@/views/pages/task/task/TaskAttachmentsCard.vue";
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
+import TaskComments from "@/views/pages/task/task/TaskComments.vue";
 import TaskDetailsPanel from "@/views/pages/task/task/TaskDetailsPanel.vue";
+import TaskTimerButton from "@/views/pages/time-tracking/TaskTimerButton.vue";
 import { describeChanges, eventOf } from "@/views/pages/task/task/taskActivity.js";
 import { avatarColor, formatDateTime, initials, timeAgo } from "@/views/pages/task/task/taskDisplay.js";
 import { useDisplay } from "vuetify";
@@ -42,6 +45,7 @@ const statusOptions = computed(() => {
 });
 
 const recentActivities = computed(() => (taskStore.activities.data ?? []).slice(0, 6));
+const conversationTab = ref("comments");
 
 const load = async (id) => {
   notFound.value = false;
@@ -124,6 +128,7 @@ onBeforeUnmount(() => taskStore.closeDrawer());
         </div>
         <VSpacer />
         <template v-if="task">
+          <TaskTimerButton :task="task" size="small" />
           <IconBtn v-if="smAndDown" size="small" :color="task.abilities?.following ? 'primary' : undefined" :aria-label="task.abilities?.following ? 'Unfollow' : 'Follow'" @click="taskStore.toggleFollow(task)">
             <VIcon :icon="task.abilities?.following ? 'tabler-bell-ringing' : 'tabler-bell'" size="20" />
           </IconBtn>
@@ -271,12 +276,24 @@ onBeforeUnmount(() => taskStore.closeDrawer());
 
           <TaskChecklistCard :task="task" :editable="!!(taskPermission?.edit && task.abilities?.transition && !isArchived)" class="mb-5" />
 
-          <div class="d-flex align-center mb-2">
-            <div class="section-label mb-0">Activity</div>
-            <VSpacer />
-            <RouterLink :to="{ name: 'task-task-id', params: { id: task.id } }" class="text-body-2">View all</RouterLink>
+          <div class="section-label">
+            Files<span v-if="task.attachments_count" class="ms-1 font-mono">{{ task.attachments_count }}</span>
           </div>
-          <div v-if="recentActivities.length" class="d-flex flex-column gap-3">
+          <TaskAttachmentsCard :task="task" compact class="mb-5" />
+
+          <div class="d-flex align-center mb-3 gap-1">
+            <VTabs v-model="conversationTab" density="compact" class="conversation-tabs">
+              <VTab value="comments" class="px-3">
+                Comments
+                <span v-if="task.comments_count" class="tab-count">{{ task.comments_count }}</span>
+              </VTab>
+              <VTab value="history" class="px-3">History</VTab>
+            </VTabs>
+            <VSpacer />
+            <RouterLink v-if="conversationTab === 'history'" :to="{ name: 'task-task-id', params: { id: task.id } }" class="text-body-2">View all</RouterLink>
+          </div>
+          <TaskComments v-if="conversationTab === 'comments'" :task="task" compact />
+          <div v-else-if="recentActivities.length" class="d-flex flex-column gap-3">
             <div v-for="activity in recentActivities" :key="activity.id" class="d-flex gap-3">
               <VAvatar :color="eventOf(activity).color" variant="tonal" size="28">
                 <VIcon :icon="eventOf(activity).icon" size="16" />
@@ -316,6 +333,15 @@ onBeforeUnmount(() => taskStore.closeDrawer());
   letter-spacing: 0.06em;
   margin-block-end: 0.5rem;
   text-transform: uppercase;
+}
+
+.tab-count {
+  border-radius: 10px;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  margin-inline-start: 6px;
+  padding-inline: 6px;
 }
 
 .subtask-input {

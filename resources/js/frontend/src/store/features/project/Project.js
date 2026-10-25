@@ -36,6 +36,8 @@ const emptyForm = {
   member_ids: [],
   planned_start_date: null,
   planned_end_date: null,
+  template_id: null,
+  request_id: null,
   lock_version: 0,
 };
 
@@ -81,6 +83,10 @@ export const useProjectStore = defineStore("ProjectStore", {
     projects: {},
     project: null,
     activities: { data: [], meta: null },
+    milestones: [],
+    isMilestonesLoading: false,
+    deliverables: [],
+    templateOptions: [],
     knownEmployees: [],
     isDialogVisible: false,
     isLoading: false,
@@ -137,10 +143,125 @@ export const useProjectStore = defineStore("ProjectStore", {
       await this.fetchActivities(this.project.id);
     },
 
+    async fetchMilestones(projectId) {
+      this.isMilestonesLoading = true;
+      try {
+        const { data } = await api.get(`/project/project/${projectId}/milestones`);
+        this.milestones = data.data;
+      } finally {
+        this.isMilestonesLoading = false;
+      }
+    },
+
+    /** Add, change or remove a milestone, then refresh the counts that depend on it. */
+    async saveMilestone(projectId, milestone, body) {
+      const response = await request(
+        milestone ? `/project/project/${projectId}/milestones/${milestone.id}` : `/project/project/${projectId}/milestones`,
+        { method: milestone ? "PUT" : "POST", body },
+      );
+      succesAlert(response.message);
+      await this.afterMilestoneChange(projectId);
+
+      return response.data;
+    },
+
+    async removeMilestone(projectId, milestone) {
+      const linked = milestone.task_stats?.total ?? 0;
+      const result = await Swal.fire({
+        title: `Remove “${milestone.name}”?`,
+        text: linked
+          ? `Its ${linked} task${linked === 1 ? " stays" : "s stay"} in the project without a milestone.`
+          : "It has no tasks.",
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Remove</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+      });
+      if (!result.isConfirmed) return;
+
+      const response = await request(`/project/project/${projectId}/milestones/${milestone.id}`, { method: "DELETE" });
+      succesAlert(response.message);
+      await this.afterMilestoneChange(projectId);
+    },
+
+    async fetchDeliverables(projectId) {
+      const { data } = await api.get(`/project/project/${projectId}/deliverables`);
+      this.deliverables = data.data;
+    },
+
+    async saveDeliverable(projectId, deliverable, body) {
+      const response = await request(
+        deliverable ? `/project/project/${projectId}/deliverables/${deliverable.id}` : `/project/project/${projectId}/deliverables`,
+        { method: deliverable ? "PUT" : "POST", body },
+      );
+      succesAlert(response.message);
+      await this.afterDeliverableChange(projectId);
+
+      return response.data;
+    },
+
+    /** Rejecting and reopening an accepted deliverable ask why. */
+    async moveDeliverable(projectId, deliverable, status) {
+      let body = { status };
+      if (status === "rejected" || deliverable.status.value === "accepted") {
+        const answer = await askReason(status === "rejected" ? "What needs to change?" : "Why reopen this deliverable?", true);
+        if (!answer) return;
+        body = { status, note: answer.reason };
+      }
+      const response = await request(`/project/project/${projectId}/deliverables/${deliverable.id}/status`, { method: "POST", body });
+      succesAlert(response.message);
+      await this.afterDeliverableChange(projectId);
+    },
+
+    async removeDeliverable(projectId, deliverable) {
+      const result = await Swal.fire({
+        title: `Remove “${deliverable.name}”?`,
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonText: "<span style='color: #ffffff'>Remove</span>",
+        cancelButtonText: "<span style='color: #ffffff'>Cancel</span>",
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#3085d6",
+      });
+      if (!result.isConfirmed) return;
+      const response = await request(`/project/project/${projectId}/deliverables/${deliverable.id}`, { method: "DELETE" });
+      succesAlert(response.message);
+      await this.afterDeliverableChange(projectId);
+    },
+
+    async afterDeliverableChange(projectId) {
+      await this.fetchDeliverables(projectId);
+      if (this.project?.id === projectId) {
+        await this.fetchProject(projectId);
+        await this.fetchActivities(projectId);
+      }
+    },
+
+    async afterMilestoneChange(projectId) {
+      await this.fetchMilestones(projectId);
+      if (this.project?.id === projectId) {
+        await this.fetchProject(projectId);
+        await this.fetchActivities(projectId);
+      }
+    },
+
     create() {
       this.form.reset();
+      this.form.request_id = crypto.randomUUID?.() ?? String(Date.now());
       this.knownEmployees = [];
       this.isDialogVisible = true;
+      this.fetchTemplateOptions();
+    },
+
+    async fetchTemplateOptions() {
+      try {
+        const { data } = await api.get("/project/active/project-templates");
+        this.templateOptions = data.data;
+      } catch {
+        this.templateOptions = [];
+      }
     },
 
     edit(project) {
@@ -150,9 +271,10 @@ export const useProjectStore = defineStore("ProjectStore", {
       this.isDialogVisible = true;
     },
 
+    /** A chosen template builds the project with its plan; the end date comes from it. */
     store() {
       return this.form
-        .post("/project/project", { showMessage: true })
+        .post(this.form.template_id ? "/project/project/from-template" : "/project/project", { showMessage: true })
         .then(({ data }) => {
           this.closeDialog();
           this.get();

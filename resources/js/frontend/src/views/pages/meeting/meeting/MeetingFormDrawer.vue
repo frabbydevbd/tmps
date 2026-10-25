@@ -69,6 +69,8 @@ const blank = () => ({
   purpose: "",
   objectives: "",
   pre_reading: "",
+  // Ask people first; calendars and the call link are set up once confirmed.
+  request: true,
 });
 const form = reactive(blank());
 const errors = ref({});
@@ -125,6 +127,20 @@ watch(
   (ids) => ids.filter(Boolean).forEach(removeInvitee),
 );
 const peopleCount = computed(() => new Set(takenIds.value).size);
+// Everyone the request goes to: all people except the organizer.
+const askedIds = computed(() => [...new Set(takenIds.value)].filter((id) => id !== form.organizer_id));
+const isRequest = computed(() => !editing.value && form.request && askedIds.value.length > 0);
+const requestHint = computed(() => {
+  if (!askedIds.value.length) return "Add people to send it as a request.";
+  if (!form.request) return "It is scheduled now: calendars and any call link are set up right away.";
+  if (askedIds.value.length === 1) {
+    const name = knownById.value.get(askedIds.value[0])?.name ?? "The other person";
+
+    return `${name} gets a request. When they accept, it is confirmed and added to both calendars with the call link. If they decline, the request closes.`;
+  }
+
+  return `${askedIds.value.length} people get a request. You see who accepts and confirm when you are ready; only then is it added to calendars and the call link made.`;
+});
 
 // Quick lengths for the end time.
 const LENGTHS = [15, 30, 45, 60, 90];
@@ -420,7 +436,7 @@ const submit = async () => {
     purpose: form.purpose || null,
     objectives: form.objectives || null,
     pre_reading: form.pre_reading || null,
-    ...(editing.value ? { scope } : {}),
+    ...(editing.value ? { scope } : { request: isRequest.value }),
     ...(recurrence.value && (!editing.value || scope !== "this") ? { recurrence: recurrence.value } : {}),
   };
 
@@ -465,7 +481,7 @@ const timezoneHint = computed(() => {
         <div class="flex-grow-1">
           <h5 class="text-h5">{{ editing ? "Edit meeting" : "Schedule a meeting" }}</h5>
           <div class="text-body-2 text-medium-emphasis">
-            {{ editing ? `${editing.code}${isSeries ? " · part of a series" : ""}` : "Participants get an email invitation." }}
+            {{ editing ? `${editing.code}${isSeries ? " · part of a series" : ""}` : isRequest ? "People are asked first; nothing goes on calendars until it is confirmed." : "Participants get an email invitation." }}
           </div>
         </div>
         <IconBtn size="small" aria-label="Close" @click="meetingStore.closeForm()">
@@ -675,7 +691,7 @@ const timezoneHint = computed(() => {
             <VCol v-else-if="CONFERENCE_HINTS[form.conference] || errorFor('conference_provider')" cols="12">
               <div class="conference-hint" :class="{ 'text-error': errorFor('conference_provider') }">
                 <VIcon icon="tabler-info-circle" size="15" />
-                <span>{{ errorFor('conference_provider') ?? CONFERENCE_HINTS[form.conference] }}</span>
+                <span>{{ errorFor('conference_provider') ?? (isRequest ? CONFERENCE_HINTS[form.conference].replace("when you save", "once the meeting is confirmed") : CONFERENCE_HINTS[form.conference]) }}</span>
               </div>
             </VCol>
             <VCol v-if="calendarSync && form.conference !== 'google_meet'" cols="12">
@@ -697,6 +713,19 @@ const timezoneHint = computed(() => {
               />
             </VCol>
           </VRow>
+
+          <template v-if="!editing">
+            <div class="section-label">How it is set up</div>
+            <div class="request-choice" :class="{ 'is-on': isRequest }">
+              <VSwitch v-model="form.request" color="primary" hide-details density="compact" :disabled="!askedIds.length" aria-label="Ask people to accept first" />
+              <div>
+                <div class="text-body-2 font-weight-medium text-high-emphasis">
+                  <VIcon icon="tabler-send" size="16" class="me-1" />Ask people to accept first
+                </div>
+                <div class="text-caption text-medium-emphasis">{{ requestHint }}</div>
+              </div>
+            </div>
+          </template>
 
           <div class="section-label">Who can see it</div>
           <VRadioGroup v-model="form.visibility" class="visibility">
@@ -732,7 +761,7 @@ const timezoneHint = computed(() => {
         </span>
         <VSpacer />
         <VBtn variant="outlined" color="secondary" @click="meetingStore.closeForm()">Cancel</VBtn>
-        <VBtn :loading="isSaving" @click="submit">{{ editing ? "Save" : "Schedule" }}</VBtn>
+        <VBtn :loading="isSaving" :prepend-icon="isRequest ? 'tabler-send' : undefined" @click="submit">{{ editing ? "Save" : isRequest ? "Send request" : "Schedule" }}</VBtn>
       </div>
     </div>
   </VNavigationDrawer>
@@ -887,5 +916,19 @@ const timezoneHint = computed(() => {
 
 .footer {
   background: rgba(var(--v-theme-on-surface), 0.02);
+}
+.request-choice {
+  display: flex;
+  align-items: flex-start;
+  border: 1px solid var(--wm-line);
+  border-radius: 8px;
+  gap: 10px;
+  padding-block: 10px;
+  padding-inline: 12px;
+}
+
+.request-choice.is-on {
+  border-color: rgba(var(--v-theme-primary), 0.4);
+  background: rgba(var(--v-theme-primary), 0.04);
 }
 </style>

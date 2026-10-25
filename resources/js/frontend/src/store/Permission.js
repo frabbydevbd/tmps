@@ -58,8 +58,19 @@ export const usePermissionStore = defineStore({
         create: false,
         edit: false,
         delete: false,
+        shareView: false,
       },
       project: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
+      projectBudget: {
+        access: false,
+        edit: false,
+      },
+      projectTemplate: {
         access: false,
         create: false,
         edit: false,
@@ -77,6 +88,12 @@ export const usePermissionStore = defineStore({
         edit: false,
         delete: false,
       },
+      taskCustomField: {
+        access: false,
+        create: false,
+        edit: false,
+        delete: false,
+      },
       workload: {
         access: false,
         edit: false,
@@ -86,6 +103,16 @@ export const usePermissionStore = defineStore({
         create: false,
         edit: false,
         delete: false,
+      },
+      timesheet: {
+        access: false,
+        all: false,
+      },
+      timeLock: {
+        access: false,
+      },
+      report: {
+        access: false,
       },
       meeting: {
         access: false,
@@ -166,8 +193,19 @@ export const usePermissionStore = defineStore({
             create: false,
             edit: false,
             delete: false,
+            shareView: false,
           },
           project: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
+          projectBudget: {
+            access: false,
+            edit: false,
+          },
+          projectTemplate: {
             access: false,
             create: false,
             edit: false,
@@ -185,6 +223,12 @@ export const usePermissionStore = defineStore({
             edit: false,
             delete: false,
           },
+          taskCustomField: {
+            access: false,
+            create: false,
+            edit: false,
+            delete: false,
+          },
           workload: {
             access: false,
             edit: false,
@@ -194,6 +238,16 @@ export const usePermissionStore = defineStore({
             create: false,
             edit: false,
             delete: false,
+          },
+          timesheet: {
+            access: false,
+            all: false,
+          },
+          timeLock: {
+            access: false,
+          },
+          report: {
+            access: false,
           },
           meeting: {
             access: false,
@@ -273,11 +327,18 @@ export const usePermissionStore = defineStore({
           if (permission.slug === "task.edit") permissions.task.edit = true;
           if (permission.slug === "task.destroy")
             permissions.task.delete = true;
+          if (permission.slug === "task-view.share") permissions.task.shareView = true;
           if (permission.slug === "project.access") permissions.project.access = true;
           if (permission.slug === "project.create") permissions.project.create = true;
           if (permission.slug === "project.edit") permissions.project.edit = true;
           if (permission.slug === "project.destroy")
             permissions.project.delete = true;
+          if (permission.slug === "project-budget.access") permissions.projectBudget.access = true;
+          if (permission.slug === "project-budget.edit") permissions.projectBudget.edit = true;
+          if (permission.slug === "project-template.access") permissions.projectTemplate.access = true;
+          if (permission.slug === "project-template.create") permissions.projectTemplate.create = true;
+          if (permission.slug === "project-template.edit") permissions.projectTemplate.edit = true;
+          if (permission.slug === "project-template.destroy") permissions.projectTemplate.delete = true;
           if (permission.slug === "task-status.access")
             permissions.taskStatus.access = true;
           if (permission.slug === "task-status.create")
@@ -294,12 +355,24 @@ export const usePermissionStore = defineStore({
             permissions.taskTemplate.edit = true;
           if (permission.slug === "task-template.destroy")
             permissions.taskTemplate.delete = true;
+          if (permission.slug === "task-custom-field.access") permissions.taskCustomField.access = true;
+          if (permission.slug === "task-custom-field.create") permissions.taskCustomField.create = true;
+          if (permission.slug === "task-custom-field.edit") permissions.taskCustomField.edit = true;
+          if (permission.slug === "task-custom-field.destroy") permissions.taskCustomField.delete = true;
           if (permission.slug === "workload.access") permissions.workload.access = true;
           if (permission.slug === "workload.edit") permissions.workload.edit = true;
           if (permission.slug === "time-entry.access") permissions.timeEntry.access = true;
           if (permission.slug === "time-entry.create") permissions.timeEntry.create = true;
           if (permission.slug === "time-entry.edit") permissions.timeEntry.edit = true;
           if (permission.slug === "time-entry.destroy") permissions.timeEntry.delete = true;
+          // Approving needs the supervisor slug or the see-all one; either opens the approvals page.
+          if (permission.slug === "timesheet.approve") permissions.timesheet.access = true;
+          if (permission.slug === "all.timesheet.access") {
+            permissions.timesheet.access = true;
+            permissions.timesheet.all = true;
+          }
+          if (permission.slug === "timesheet.lock") permissions.timeLock.access = true;
+          if (permission.slug === "report.access") permissions.report.access = true;
           if (permission.slug === "meeting.access") permissions.meeting.access = true;
           if (permission.slug === "meeting.create") permissions.meeting.create = true;
           if (permission.slug === "meeting.edit") permissions.meeting.edit = true;

@@ -1,7 +1,16 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
 import { useMeetingStore } from "@/store/features/meeting/Meeting.js";
+import { toDateString } from "@/store/features/workload/Workload.js";
+import ActionItemDeferDialog from "@/views/pages/meeting/meeting/ActionItemDeferDialog.vue";
 import ActionItemTaskDialog from "@/views/pages/meeting/meeting/ActionItemTaskDialog.vue";
+import MeetingFeedbackCard from "@/views/pages/meeting/meeting/MeetingFeedbackCard.vue";
+import MeetingRequestCard from "@/views/pages/meeting/meeting/MeetingRequestCard.vue";
+import MeetingAgendaHistory from "@/views/pages/meeting/meeting/MeetingAgendaHistory.vue";
+import MeetingCarryForwardDialog from "@/views/pages/meeting/meeting/MeetingCarryForwardDialog.vue";
+import MeetingMinutes from "@/views/pages/meeting/meeting/MeetingMinutes.vue";
+import MeetingOutcomes from "@/views/pages/meeting/meeting/MeetingOutcomes.vue";
+import MeetingPreparation from "@/views/pages/meeting/meeting/MeetingPreparation.vue";
 import MeetingFormDrawer from "@/views/pages/meeting/meeting/MeetingFormDrawer.vue";
 import {
   ATTENDANCE,
@@ -40,6 +49,7 @@ const past = computed(() => meeting.value && isPast(meeting.value));
 const started = computed(() => meeting.value && new Date(meeting.value.starts_at) <= new Date());
 const canManage = computed(() => !!(meeting.value?.abilities?.manage && meetingPermission.value?.edit && !isCancelled.value));
 const canRespond = computed(() => meeting.value?.abilities?.respond && !past.value && !isCancelled.value);
+const isRequest = computed(() => meeting.value?.status === "requested");
 const type = computed(() => meetingType(meeting.value?.type?.value));
 const people = computed(() => (meeting.value?.participants ?? []).map((row) => row.employee));
 const otherZone = computed(() => meeting.value && meeting.value.timezone !== browserTimezone);
@@ -120,22 +130,12 @@ const saveAgenda = async () => {
   }
 };
 
-// Notes -------------------------------------------------------------------
-const notesDraft = ref("");
-watch(() => meeting.value?.notes, (value) => (notesDraft.value = value ?? ""), { immediate: true });
-const notesDirty = computed(() => (notesDraft.value || "") !== (meeting.value?.notes || ""));
-const isSavingNotes = ref(false);
-const saveNotes = async () => {
-  isSavingNotes.value = true;
-  try {
-    await meetingStore.patch(meeting.value, { notes: notesDraft.value || null });
-    succesAlert("Notes saved.");
-  } catch {
-    // The error was shown.
-  } finally {
-    isSavingNotes.value = false;
-  }
-};
+const isHistoryOpen = ref(false);
+const isCarryOpen = ref(false);
+
+// While the minutes are in review or approved, the record they cover cannot change.
+const minutesLocked = computed(() => meeting.value?.minutes_status && meeting.value.minutes_status !== "draft");
+const canEditRecord = computed(() => canManage.value && !minutesLocked.value);
 
 // Action items ------------------------------------------------------------
 const newAction = reactive({ title: "", assignee_id: null, due_date: null, busy: false });
@@ -156,6 +156,10 @@ const canConvert = computed(() => canManage.value && !!meeting.value?.abilities?
 
 // "Make task" opens the dialog for one item; converting all passes no item.
 const taskDialog = reactive({ open: false, item: null });
+const deferDialog = reactive({ open: false, item: null });
+const openDeferDialog = (item) => Object.assign(deferDialog, { open: true, item });
+const ESCALATION_TEXT = { 1: "Owner reminded", 2: "Escalated to managers" };
+const isItemOverdue = (item) => item.effective_due_date && item.effective_due_date < toDateString(new Date()) && !["done", "cancelled"].includes(item.task?.status?.category);
 const openTaskDialog = (item = null) => Object.assign(taskDialog, { open: true, item });
 
 // Why the add row is missing, so the card never looks broken.
@@ -265,7 +269,7 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             >
               {{ conference.provider === "zoom" ? "Start as host" : "Open in Calendar" }}
             </VBtn>
-            <div v-if="canRespond" class="rsvp" role="group" aria-label="Your reply">
+            <div v-if="canRespond && !isRequest" class="rsvp" role="group" aria-label="Your reply">
               <button
                 v-for="value in ['accepted', 'tentative', 'declined']"
                 :key="value"
@@ -343,12 +347,14 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
           </VBtn>
         </div>
       </VAlert>
-      <VAlert v-if="!isCancelled && canRespond && meeting.my_rsvp === 'invited'" type="info" variant="tonal" density="compact" icon="tabler-mail-question" class="mb-3">
+      <VAlert v-if="!isCancelled && !isRequest && canRespond && meeting.my_rsvp === 'invited'" type="info" variant="tonal" density="compact" icon="tabler-mail-question" class="mb-3">
         {{ meeting.organizer?.name }} invited you. Let them know if you can make it.
       </VAlert>
 
       <div class="detail-columns">
         <div class="d-flex flex-column gap-3 min-w-0">
+          <MeetingRequestCard v-if="isRequest" :meeting="meeting" />
+
           <VCard v-if="meeting.purpose || meeting.objectives || meeting.pre_reading">
             <VCardText class="prep">
               <template v-if="meeting.purpose">
@@ -377,7 +383,10 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
                 <template v-if="meeting.agenda_minutes"> · {{ meeting.agenda_minutes }} of {{ meeting.duration_minutes }} minutes planned</template>
               </VCardSubtitle>
               <template #append>
-                <VBtn v-if="canManage && !agendaDraft" variant="text" size="small" @click="editAgenda">{{ meeting.agenda?.length ? "Edit" : "Add agenda" }}</VBtn>
+                <VBtn v-if="meeting.agenda_version && !agendaDraft" variant="text" size="small" color="secondary" prepend-icon="tabler-history" @click="isHistoryOpen = true">
+                  v{{ meeting.agenda_version }}
+                </VBtn>
+                <VBtn v-if="canEditRecord && !agendaDraft" variant="text" size="small" @click="editAgenda">{{ meeting.agenda?.length ? "Edit" : "Add agenda" }}</VBtn>
               </template>
             </VCardItem>
             <VDivider />
@@ -425,29 +434,8 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             </div>
           </VCard>
 
-          <!-- Notes -->
-          <VCard>
-            <VCardItem class="py-3">
-              <VCardTitle class="text-h6">Notes</VCardTitle>
-              <VCardSubtitle>Decisions and discussion points</VCardSubtitle>
-            </VCardItem>
-            <VDivider />
-            <VCardText>
-              <AppTextarea
-                v-if="canManage"
-                v-model="notesDraft"
-                placeholder="Decisions, discussion points and anything worth remembering…"
-                rows="4"
-                auto-grow
-              />
-              <p v-else-if="meeting.notes" class="text-body-1 pre-line mb-0">{{ meeting.notes }}</p>
-              <p v-else class="text-body-2 text-disabled mb-0">No notes yet.</p>
-              <div v-if="canManage && notesDirty" class="d-flex justify-end gap-2 mt-2">
-                <VBtn variant="outlined" color="secondary" size="small" @click="notesDraft = meeting.notes ?? ''">Discard</VBtn>
-                <VBtn size="small" :loading="isSavingNotes" @click="saveNotes">Save notes</VBtn>
-              </div>
-            </VCardText>
-          </VCard>
+          <MeetingMinutes :meeting="meeting" />
+          <MeetingOutcomes :meeting="meeting" :can-manage="canManage" />
 
           <!-- Action items: follow-up work that becomes tasks -->
           <VCard>
@@ -467,8 +455,16 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
             </VCardItem>
             <VDivider />
 
+            <div v-if="canEditRecord && meeting.carry_forward_count" class="carry-banner">
+              <VIcon icon="tabler-arrow-forward-up" size="18" color="warning" />
+              <span class="flex-grow-1 text-body-2">
+                {{ meeting.carry_forward_count }} action item{{ meeting.carry_forward_count === 1 ? " is" : "s are" }} still open from the previous meeting.
+              </span>
+              <VBtn size="small" variant="tonal" color="warning" @click="isCarryOpen = true">Review</VBtn>
+            </div>
+
             <!-- How it works, until the first item is added -->
-            <div v-if="canManage && !meeting.action_items?.length" class="action-steps">
+            <div v-if="canEditRecord && !meeting.action_items?.length" class="action-steps">
               <div class="action-step">
                 <span class="action-step__no">1</span>
                 <span><b>Write</b> what needs to be done below, with an owner and a due date.</span>
@@ -488,9 +484,37 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
               <div class="flex-grow-1 min-w-0">
                 <div class="text-body-1 text-high-emphasis">{{ item.title }}</div>
                 <div class="text-caption text-medium-emphasis">
-                  {{ item.assignee?.name ?? "No owner" }}<template v-if="item.due_date"> · due {{ formatDate(item.due_date) }}</template>
+                  {{ item.assignee?.name ?? "No owner" }}<template v-if="item.effective_due_date">
+                    · <span :class="isItemOverdue(item) && 'text-error'">due {{ formatDate(item.effective_due_date) }}</span>
+                  </template>
+                  <template v-if="item.due_date && item.effective_due_date !== item.due_date"> (agreed {{ formatDate(item.due_date) }})</template>
+                  <RouterLink v-if="item.carried_from" :to="{ name: 'meeting-meeting-id', params: { id: item.carried_from.meeting_id } }" class="text-warning">
+                    · carried from {{ item.carried_from.meeting_code }}
+                  </RouterLink>
+                  <template v-for="copy in item.carried_to ?? []" :key="copy.meeting_id">
+                    <RouterLink :to="{ name: 'meeting-meeting-id', params: { id: copy.meeting_id } }"> · carried to {{ copy.meeting_code }}</RouterLink>
+                  </template>
+                </div>
+                <div v-if="item.deferral_count || item.escalation" class="d-flex flex-wrap gap-1 mt-1">
+                  <VChip v-if="item.deferral_count" size="x-small" color="warning" variant="tonal" prepend-icon="tabler-calendar-time">
+                    Deferred {{ item.deferral_count }}×
+                    <VTooltip activator="parent" max-width="340">
+                      <div v-for="(deferral, index) in item.deferrals" :key="index" class="py-1">
+                        {{ deferral.from_date ? formatDate(deferral.from_date) : "No date" }} → {{ formatDate(deferral.to_date) }}: “{{ deferral.reason }}”
+                        <span class="text-disabled">— {{ deferral.by ?? "someone" }}, {{ timeAgo(deferral.at) }}</span>
+                      </div>
+                    </VTooltip>
+                  </VChip>
+                  <VChip v-if="item.escalation" size="x-small" color="error" variant="tonal" prepend-icon="tabler-alarm">
+                    {{ ESCALATION_TEXT[item.escalation.level] ?? "Escalated" }}
+                    <VTooltip activator="parent">{{ item.escalation.days_overdue }} days overdue · {{ formatDateTime(item.escalation.at) }}</VTooltip>
+                  </VChip>
                 </div>
               </div>
+              <IconBtn v-if="item.can_defer && (item.effective_due_date || !item.task)" size="small" :aria-label="`Defer ${item.title}`" @click="openDeferDialog(item)">
+                <VIcon icon="tabler-calendar-time" size="18" />
+                <VTooltip activator="parent">Defer with a reason</VTooltip>
+              </IconBtn>
               <template v-if="item.task">
                 <VChip
                   v-if="item.task.can_view"
@@ -508,12 +532,16 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
                 <VBtn v-if="canConvert" size="small" variant="tonal" prepend-icon="tabler-arrow-right-circle" @click="openTaskDialog(item)">
                   Make task
                 </VBtn>
-                <IconBtn size="small" aria-label="Remove action item" @click="meetingStore.removeActionItem(meeting, item)"><VIcon icon="tabler-trash" size="18" /></IconBtn>
+                <IconBtn v-if="canEditRecord" size="small" aria-label="Remove action item" @click="meetingStore.removeActionItem(meeting, item)"><VIcon icon="tabler-trash" size="18" /></IconBtn>
               </template>
               <VChip v-else size="small" variant="outlined" class="text-medium-emphasis">Not a task yet</VChip>
             </div>
 
-            <div v-if="canManage" class="action-add">
+            <div v-if="canManage && minutesLocked" class="action-note">
+              <VIcon icon="tabler-lock" size="14" />
+              The minutes are {{ meeting.minutes_status === "approved" ? "approved" : "in review" }}, so action items cannot be added or removed. They can still become tasks.
+            </div>
+            <div v-if="canEditRecord" class="action-add">
               <AppTextField
                 v-model="newAction.title"
                 density="compact"
@@ -542,9 +570,18 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
           </VCard>
 
           <ActionItemTaskDialog v-model="taskDialog.open" :meeting="meeting" :item="taskDialog.item" />
+          <ActionItemDeferDialog v-model="deferDialog.open" :meeting="meeting" :item="deferDialog.item" />
+          <MeetingAgendaHistory v-model="isHistoryOpen" :meeting="meeting" :can-manage="canManage" />
+          <MeetingCarryForwardDialog v-model="isCarryOpen" :meeting="meeting" />
         </div>
 
         <div class="d-flex flex-column gap-3 min-w-0">
+          <!-- Preparation matters before the meeting; afterwards only its record is shown. -->
+          <MeetingPreparation v-if="!isCancelled && (!past || meeting.preparation?.length)" :meeting="meeting" :can-manage="canManage && !past" />
+
+          <!-- After the meeting: participants rate it -->
+          <MeetingFeedbackCard v-if="past && !isCancelled" :meeting="meeting" />
+
           <!-- People -->
           <VCard>
             <VCardItem class="py-3">
@@ -619,6 +656,16 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
 </template>
 
 <style scoped>
+.carry-banner {
+  display: flex;
+  align-items: center;
+  border-block-end: 1px solid rgba(var(--v-border-color), 0.08);
+  background: rgba(var(--v-theme-warning), 0.06);
+  gap: 10px;
+  padding-block: 8px;
+  padding-inline: 16px;
+}
+
 .date-badge {
   display: flex;
   flex: 0 0 auto;

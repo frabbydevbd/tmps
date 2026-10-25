@@ -25,6 +25,16 @@ class DemoDataSeeder extends Seeder
             TimeEntryDemoSeeder::class,
             MyWorkDemoSeeder::class,
             MeetingDemoSeeder::class,
+            MeetingPreparationDemoSeeder::class,
+            MeetingMinutesDemoSeeder::class,
+            CollaborationDemoSeeder::class,
+            PortfolioDemoSeeder::class,
+            TimesheetDemoSeeder::class,
+            SharedViewDemoSeeder::class,
+            ReportDemoSeeder::class,
+            FollowUpDemoSeeder::class,
+            InsightDemoSeeder::class,
+            MeetingRequestDemoSeeder::class,
         ]);
     }
 }

@@ -1,7 +1,9 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
 import { priorityColor, useTaskStore } from "@/store/features/task/Task.js";
+import TaskAttachmentsCard from "@/views/pages/task/task/TaskAttachmentsCard.vue";
 import TaskChecklistCard from "@/views/pages/task/task/TaskChecklistCard.vue";
+import TaskComments from "@/views/pages/task/task/TaskComments.vue";
 import TaskDependenciesCard from "@/views/pages/task/task/TaskDependenciesCard.vue";
 import TaskDuplicateDialog from "@/views/pages/task/task/TaskDuplicateDialog.vue";
 import TaskRepeatCard from "@/views/pages/task/task/TaskRepeatCard.vue";
@@ -9,6 +11,7 @@ import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
 import TaskDetailsPanel from "@/views/pages/task/task/TaskDetailsPanel.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
+import TaskTimerButton from "@/views/pages/time-tracking/TaskTimerButton.vue";
 import {
   avatarColor,
   dueHint,
@@ -35,6 +38,7 @@ const task = computed(() => taskStore.task);
 const { setPageCrumb } = usePageCrumb();
 watch(task, (value) => setPageCrumb(value?.title, value?.code), { immediate: true });
 const activities = computed(() => taskStore.activities);
+const conversationTab = ref("comments");
 const notFound = ref(false);
 const { smAndDown } = useDisplay();
 const isDuplicateOpen = ref(false);
@@ -227,6 +231,7 @@ watch(() => props.taskId, load);
             </div>
 
             <div class="d-flex align-center gap-2">
+              <TaskTimerButton :task="task" />
               <VBtn
                 :variant="task.abilities?.following ? 'tonal' : 'outlined'"
                 :prepend-icon="task.abilities?.following ? 'tabler-bell-ringing' : 'tabler-bell'"
@@ -514,10 +519,17 @@ watch(() => props.taskId, load);
           </VCard>
 
           <VCard>
-            <VCardItem>
-              <VCardTitle>Activity</VCardTitle>
-            </VCardItem>
-            <VCardText>
+            <VTabs v-model="conversationTab" density="compact" class="px-2 conversation-tabs">
+              <VTab value="comments">
+                Comments
+                <span v-if="task.comments_count" class="tab-count">{{ task.comments_count }}</span>
+              </VTab>
+              <VTab value="history">History</VTab>
+            </VTabs>
+            <VCardText v-if="conversationTab === 'comments'" class="pt-4">
+              <TaskComments :task="task" />
+            </VCardText>
+            <VCardText v-else class="pt-4">
               <VTimeline
                 v-if="activities.data?.length"
                 side="end"
@@ -573,6 +585,7 @@ watch(() => props.taskId, load);
 
         <VCol cols="12" md="5" xl="4">
           <TaskDetailsPanel v-if="!smAndDown" :task="task" :editable="!!canEditFields" class="mb-4" />
+          <TaskAttachmentsCard :task="task" class="mb-4" />
 
           <TaskDependenciesCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
           <TaskRepeatCard :task="task" :editable="!!canEditDependencies" class="mb-4" />
@@ -586,6 +599,19 @@ watch(() => props.taskId, load);
 </template>
 
 <style scoped>
+.conversation-tabs {
+  border-block-end: 1px solid rgba(var(--v-border-color), 0.07);
+}
+
+.tab-count {
+  border-radius: 10px;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  margin-inline-start: 6px;
+  padding-inline: 6px;
+}
+
 .subtask-title {
   min-inline-size: min(100%, 16rem);
 }

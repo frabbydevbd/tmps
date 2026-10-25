@@ -2,7 +2,7 @@
 import ApiCrud from "@/@core/utils/api/ApiCrud";
 import { usePermissionStore } from "@/store/Permission.js";
 import { parseHours, useMyWorkStore } from "@/store/features/my-work/MyWork.js";
-import { toDateString } from "@/store/features/workload/Workload.js";
+import { addDays, toDateString } from "@/store/features/workload/Workload.js";
 import { formatEstimate } from "@/views/pages/task/task/taskDisplay.js";
 
 const store = useMyWorkStore();
@@ -20,6 +20,8 @@ const isOpen = computed({
 const isEditing = computed(() => !!form.value.id);
 const today = toDateString(new Date());
 const minutes = computed(() => parseHours(form.value.hours));
+// Days up to the company lock date cannot take new time.
+const firstOpenDay = computed(() => (store.week?.locked_until ? addDays(store.week.locked_until, 1) : undefined));
 
 const options = ref([]);
 const labelOf = (task) => `${task.code} — ${task.title}`;
@@ -69,7 +71,7 @@ const quickDurations = [0.5, 1, 2, 4];
             <AppDateTimePicker
               v-model="form.work_date"
               label="Date"
-              :config="{ dateFormat: 'Y-m-d', maxDate: today }"
+              :config="{ dateFormat: 'Y-m-d', maxDate: today, minDate: isEditing ? undefined : firstOpenDay }"
               :error-messages="form.errors.get('work_date')"
               class="flex-grow-1"
               style="min-inline-size: 160px;"

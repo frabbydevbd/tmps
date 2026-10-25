@@ -11,12 +11,17 @@ import {
 import { useTaskStatusStore } from "@/store/features/task/TaskStatus.js";
 import TaskBoard from "@/views/pages/task/task/TaskBoard.vue";
 import TaskBulkBar from "@/views/pages/task/task/TaskBulkBar.vue";
+import TaskCalendar from "@/views/pages/task/task/TaskCalendar.vue";
+import TaskColumnsMenu from "@/views/pages/task/task/TaskColumnsMenu.vue";
 import TaskDrawer from "@/views/pages/task/task/TaskDrawer.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
 import TaskRow from "@/views/pages/task/task/TaskRow.vue";
+import TaskInterpretationBar from "@/views/pages/task/task/TaskInterpretationBar.vue";
 import TaskSavedViewsMenu from "@/views/pages/task/task/TaskSavedViewsMenu.vue";
+import TaskSmartSearch from "@/views/pages/task/task/TaskSmartSearch.vue";
+import TaskTable from "@/views/pages/task/task/TaskTable.vue";
 import TaskTimeline from "@/views/pages/task/task/TaskTimeline.vue";
 import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
 import {
@@ -38,6 +43,7 @@ const props = defineProps({
 const { smAndDown, width: viewportWidth } = useDisplay();
 // Laptop widths: icon-only buttons keep the filters on one line.
 const isNarrow = computed(() => viewportWidth.value < 1400);
+const showMilestoneFacet = computed(() => hasMilestoneFilter.value && !isNarrow.value && !smAndDown.value);
 const route = useRoute();
 const router = useRouter();
 
@@ -50,8 +56,13 @@ const search = taskStore.search;
 // Set before the filter watcher exists so the first load is not repeated.
 if (props.projectId) {
   search.project_id = props.projectId;
+  search.milestone_id = route.query.milestone ? Number(route.query.milestone) : null;
   taskStore.contextProjectId = props.projectId;
+  taskStore.fetchMilestoneOptions(props.projectId);
 }
+const milestoneFacetItems = computed(() => taskStore.milestoneOptions.map((milestone) => ({ value: milestone.id, title: milestone.name })));
+// Inline on wide screens; below 1400px it moves into "More" so the bar stays on one line.
+const hasMilestoneFilter = computed(() => !!props.projectId && milestoneFacetItems.value.length > 0);
 // A locked layout is not saved, so the Tasks page keeps the user's own choice.
 const unlockedLayout = taskStore.layout;
 if (props.layoutLock) taskStore.layout = props.layoutLock;
@@ -83,6 +94,7 @@ const moreFilterCount = computed(() =>
   [
     search.company_id, search.branch_id, search.department_id, search.team_id, search.unassigned, search.blocked, search.archived,
     props.projectId ? null : search.project_id,
+    hasMilestoneFilter.value && !showMilestoneFacet.value ? search.milestone_id : null,
     search.tag,
     ...(smAndDown.value ? [search.involvement, search.task_status_id, search.priority] : []),
   ].filter((value) => value !== null && value !== undefined && value !== "").length,
@@ -132,9 +144,9 @@ const statusFacetItems = computed(() => statuses.value.map((status) => ({ value:
 // "24 tasks · grouped by status" under the page title.
 const headerSummary = computed(() => {
   let count = null;
-  if (taskStore.layout === "list") count = tasks.value?.meta?.total;
+  if (isPaged.value) count = tasks.value?.meta?.total;
   else if (taskStore.layout === "board") count = (taskStore.board.columns ?? []).reduce((sum, column) => sum + column.total, 0);
-  else count = taskStore.timeline.tasks?.length;
+  else if (taskStore.layout === "timeline") count = taskStore.timeline.tasks?.length;
   const parts = [];
   if (count !== null && count !== undefined) parts.push(`${count} task${count === 1 ? "" : "s"}${taskStore.layout === "timeline" ? " scheduled in this period" : ""}`);
   if (search.involvement) parts.push(involvementItems.find((tab) => tab.value === search.involvement)?.title.toLowerCase());
@@ -168,7 +180,11 @@ const hasFilters = computed(
       search.company_id ||
       search.task_status_id ||
       search.priority ||
-      search.archived
+      search.archived ||
+      search.assignee_id ||
+      search.overdue ||
+      search.due_from ||
+      search.category
     ),
 );
 
@@ -191,6 +207,7 @@ const emptyState = computed(() => {
 });
 
 const clearFilters = () => {
+  taskStore.clearInterpretation();
   Object.assign(search, {
     search_data: "",
     tag: null,
@@ -222,11 +239,15 @@ const layout = computed({
   set: (value) => taskStore.setLayout(value),
 });
 const isList = computed(() => taskStore.layout === "list");
+// List and table page through the same list API.
+const isPaged = computed(() => ["list", "table"].includes(taskStore.layout));
 
 watch(
   () => taskStore.layout,
   (value) => {
-    taskStore.load();
+    // The table is never grouped; clearing the grouping reloads the list itself.
+    if (value === "table" && search.group_by) search.group_by = null;
+    else taskStore.load();
     if (!props.layoutLock && route.query.view !== value) router.replace({ query: { ...route.query, view: value === "list" ? undefined : value } });
   },
 );
@@ -271,6 +292,13 @@ const toggleGroup = (key) => {
 };
 watch(() => search.group_by, () => (collapsedGroups.value = []));
 
+// Table headers sort too; keep the menu's choice in step with them.
+watch(
+  () => [search.sort_by, search.sort_direction],
+  ([sortBy, direction]) => {
+    sort.value = sortBy ? `${sortBy}:${direction}` : null;
+  },
+);
 watch(sort, (value) => {
   const [sortBy, direction] = value ? value.split(":") : [null, null];
   search.sort_by = sortBy;
@@ -281,6 +309,7 @@ watch(
   () => [
     search.search_data,
     search.company_id,
+    search.assignee_id,
     search.involvement,
     search.task_status_id,
     search.priority,
@@ -291,6 +320,7 @@ watch(
     search.department_id,
     search.team_id,
     search.project_id,
+    search.milestone_id,
     search.category,
     search.overdue,
     search.due_from,
@@ -357,6 +387,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (!props.projectId) return;
   search.project_id = null;
+  search.milestone_id = null;
   taskStore.contextProjectId = null;
 });
 </script>
@@ -415,18 +446,12 @@ onBeforeUnmount(() => {
       <VCardText class="filter-bar">
         <div class="d-flex align-center gap-2" :class="smAndDown ? 'flex-nowrap' : 'flex-wrap'">
           <TaskSavedViewsMenu v-if="!smAndDown" :compact="isNarrow" />
-          <AppTextField
-            v-model="search.search_data"
-            class="filter-search"
-            density="compact"
-            clearable
-            prepend-inner-icon="tabler-search"
-            :placeholder="smAndDown ? 'Search' : 'Search tasks'"
-          />
+          <TaskSmartSearch :placeholder="smAndDown ? 'Search' : 'Search, or try “my overdue tasks”'" />
           <template v-if="!smAndDown">
           <FacetMenu v-model="involvementFilter" label="Show" all-label="All tasks" :items="involvementItems" />
           <FacetMenu v-model="search.task_status_id" label="Status" all-label="Any" :items="statusFacetItems" />
           <FacetMenu v-model="search.priority" label="Priority" all-label="Any" :items="TASK_PRIORITIES" />
+          <FacetMenu v-if="showMilestoneFacet" v-model="search.milestone_id" label="Milestone" all-label="Any" :items="milestoneFacetItems" />
           </template>
 
           <VMenu v-model="isFilterMenuOpen" :close-on-content-click="false" location="bottom end">
@@ -467,6 +492,20 @@ onBeforeUnmount(() => {
                 class="mb-3"
                 @update:model-value="search.blocked = $event ? 1 : null"
               />
+              <template v-if="hasMilestoneFilter && !showMilestoneFacet">
+                <div class="text-caption text-medium-emphasis mb-1">MILESTONE</div>
+                <AppSelect
+                  v-model="search.milestone_id"
+                  density="compact"
+                  placeholder="Any milestone"
+                  clearable
+                  :items="milestoneFacetItems"
+                  item-title="title"
+                  item-value="value"
+                  prepend-inner-icon="tabler-flag"
+                  class="mb-4"
+                />
+              </template>
               <template v-if="!props.projectId">
                 <div class="text-caption text-medium-emphasis mb-1">PROJECT</div>
                 <AppAutocomplete
@@ -515,11 +554,13 @@ onBeforeUnmount(() => {
             </VList>
           </VMenu>
 
-          <VMenu v-if="isList" location="bottom end">
+          <TaskColumnsMenu v-if="taskStore.layout === 'table'" :compact="isNarrow" />
+
+          <VMenu v-if="isPaged" location="bottom end">
             <template #activator="{ props: menuProps }">
               <button v-bind="menuProps" type="button" class="facet-btn" aria-label="Sort and page size">
                 <VIcon icon="tabler-arrows-sort" size="14" />
-                <VTooltip activator="parent">{{ sortOptions.find((option) => option.value === sort)?.title }} · {{ search.paginate }} per page</VTooltip>
+                <VTooltip activator="parent">{{ sortOptions.find((option) => option.value === sort)?.title ?? "Sorted by a column" }} · {{ search.paginate }} per page</VTooltip>
               </button>
             </template>
             <VList density="compact" min-width="220">
@@ -551,12 +592,13 @@ onBeforeUnmount(() => {
 
           <VBtn v-if="hasFilters" variant="text" size="small" color="error" @click="clearFilters">Reset</VBtn>
         </div>
+        <TaskInterpretationBar />
       </VCardText>
     </VCard>
 
     <VCard>
 
-      <div v-if="taskPermission?.create && isList" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
+      <div v-if="taskPermission?.create && isPaged" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
         <VIcon icon="tabler-plus" class="text-medium-emphasis" />
         <input
           v-model="quickAdd.title"
@@ -570,11 +612,13 @@ onBeforeUnmount(() => {
         </div>
         <VBtn size="small" :loading="quickAdd.busy" :disabled="!quickAdd.title.trim()" @click="submitQuickAdd">Add</VBtn>
       </div>
-      <VDivider v-if="taskPermission?.create && isList" />
+      <VDivider v-if="taskPermission?.create && isPaged" />
 
       <TaskBoard v-if="taskStore.layout === 'board'" />
 
       <TaskTimeline v-else-if="taskStore.layout === 'timeline'" />
+
+      <TaskCalendar v-else-if="taskStore.layout === 'calendar'" />
 
       <VSkeletonLoader
         v-else-if="taskStore.isLoading && !tasks?.data"
@@ -648,9 +692,12 @@ onBeforeUnmount(() => {
           </template>
         </VList>
 
-        <!-- Desktop: table -->
-        <TaskBulkBar v-if="!smAndDown && taskPermission?.edit" />
-        <VTable v-if="!smAndDown" class="task-table text-no-wrap">
+        <!-- Desktop: the configurable table layout -->
+        <TaskTable v-if="!smAndDown && taskStore.layout === 'table'" />
+
+        <!-- Desktop: list -->
+        <TaskBulkBar v-if="!smAndDown && isList && taskPermission?.edit" />
+        <VTable v-if="!smAndDown && isList" class="task-table text-no-wrap">
           <thead>
             <tr>
               <th v-if="taskPermission?.edit || taskStore.isTreeView" style="inline-size: 4.5rem" class="ps-2">
@@ -697,7 +744,7 @@ onBeforeUnmount(() => {
       </div>
 
       <table-pagination
-        v-if="isList && tasks?.meta && tasks?.data?.length"
+        v-if="isPaged && tasks?.meta && tasks?.data?.length"
         :last-page="tasks.meta.last_page"
         :page="tasks.meta.current_page"
         :items-per-page="tasks.meta.per_page"
@@ -736,7 +783,7 @@ onBeforeUnmount(() => {
 }
 
 .filter-search {
-  flex: 1 1 14rem;
+  flex: 1 1 8rem;
   min-inline-size: 0;
 }
 

@@ -51,6 +51,8 @@ class Project extends Model
         self::STATUS_CANCELLED => [self::STATUS_PLANNING, self::STATUS_ACTIVE],
     ];
 
+    public const ORIGIN_DUPLICATE = 'duplicate';
+
     public const SORTABLE_COLUMNS = ['id', 'name', 'status', 'planned_start_date', 'planned_end_date', 'updated_at'];
 
     protected $guarded = ['id'];
@@ -76,6 +78,34 @@ class Project extends Model
      */
     public ?array $memberStats = null;
 
+    /**
+     * Milestone counts behind health, computed for responses only.
+     *
+     * @var array{total: int, completed: int, overdue: int}|null
+     */
+    public ?array $milestoneStats = null;
+
+    /**
+     * Health with the rules that produced it, computed for responses only.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $health = null;
+
+    /**
+     * Budget, spending and remaining amount, computed for viewers allowed to see money only.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $budgetSummary = null;
+
+    /**
+     * The earliest open milestone, computed for the portfolio only.
+     *
+     * @var array{name: string, due_date: string, is_overdue: bool}|null
+     */
+    public ?array $nextMilestone = null;
+
     protected function casts(): array
     {
         return [
@@ -89,6 +119,7 @@ class Project extends Model
             'actual_end_date' => 'date',
             'archived_at' => 'datetime',
             'lock_version' => 'integer',
+            'budget_amount' => 'decimal:2',
         ];
     }
 
@@ -132,6 +163,29 @@ class Project extends Model
     public function activities(): HasMany
     {
         return $this->hasMany(ProjectActivity::class);
+    }
+
+    public function milestones(): HasMany
+    {
+        return $this->hasMany(ProjectMilestone::class);
+    }
+
+    public function costEntries(): HasMany
+    {
+        return $this->hasMany(ProjectCostEntry::class);
+    }
+
+    /**
+     * Same as costEntries(); named for the {cost} route parameter.
+     */
+    public function costs(): HasMany
+    {
+        return $this->costEntries();
+    }
+
+    public function deliverables(): HasMany
+    {
+        return $this->hasMany(ProjectDeliverable::class);
     }
 
     public function archivedBy(): BelongsTo

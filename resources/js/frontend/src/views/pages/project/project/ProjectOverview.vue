@@ -1,6 +1,8 @@
 <script setup>
 import { useProjectStore } from "@/store/features/project/Project.js";
 import AvatarStack from "@/views/pages/project/project/AvatarStack.vue";
+import ProjectDependencies from "@/views/pages/project/project/ProjectDependencies.vue";
+import ProjectSummaryCard from "@/views/pages/project/project/ProjectSummaryCard.vue";
 import { daysUntil, describeChanges, eventOf, isClosedProject, projectHealth, shortDate } from "@/views/pages/project/project/projectDisplay.js";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
 import { avatarColor, formatDateTime, initials, timeAgo } from "@/views/pages/task/task/taskDisplay.js";
@@ -71,6 +73,19 @@ const workload = computed(() => {
 
 const recentActivities = computed(() => (projectStore.activities.data ?? []).slice(0, 5));
 
+// The next open milestones by target date.
+const upcomingMilestones = computed(() =>
+  projectStore.milestones.filter((milestone) => milestone.project_id === props.project.id && !milestone.is_completed).slice(0, 4),
+);
+const milestoneHint = (milestone) => {
+  const days = daysUntil(milestone.due_date);
+  if (days === null) return { text: "No date", color: "secondary" };
+  if (days < 0) return { text: `${-days}d late`, color: "error" };
+
+  return { text: days === 0 ? "Today" : `${days}d`, color: days <= 7 ? "warning" : "secondary" };
+};
+onMounted(() => projectStore.fetchMilestones(props.project.id));
+
 const saveDescription = (value, resolve, reject) =>
   projectStore.patch(props.project, { description: value || null }).then(resolve, reject);
 </script>
@@ -90,6 +105,8 @@ const saveDescription = (value, resolve, reject) =>
 
     <div class="overview-columns">
       <div class="d-flex flex-column gap-3 min-w-0">
+        <ProjectSummaryCard :project-id="props.project.id" />
+
         <VCard>
           <VCardText>
             <div class="d-flex align-center gap-2 mb-3">
@@ -141,6 +158,7 @@ const saveDescription = (value, resolve, reject) =>
             </div>
           </VCardText>
         </VCard>
+        <ProjectDependencies :project="props.project" />
       </div>
 
       <div class="d-flex flex-column gap-3 min-w-0">
@@ -153,15 +171,44 @@ const saveDescription = (value, resolve, reject) =>
           </VCardItem>
           <VDivider />
           <VList v-if="health" density="compact" class="py-1">
-            <VListItem v-for="reason in health.reasons" :key="reason">
+            <VListItem v-for="reason in health.details" :key="reason.code + reason.message">
               <template #prepend>
-                <VIcon :icon="health.level === 'on_track' ? 'tabler-circle-check' : 'tabler-alert-triangle'" :color="health.color" size="18" class="me-2" />
+                <VIcon
+                  :icon="reason.severity === 'on_track' ? 'tabler-circle-check' : reason.severity === 'off_track' ? 'tabler-alert-octagon' : 'tabler-alert-triangle'"
+                  :color="reason.severity === 'on_track' ? 'success' : reason.severity === 'off_track' ? 'error' : 'warning'"
+                  size="18"
+                  class="me-2"
+                />
               </template>
-              <VListItemTitle class="text-body-2 text-wrap">{{ reason }}</VListItemTitle>
+              <VListItemTitle class="text-body-2 text-wrap">{{ reason.message }}</VListItemTitle>
             </VListItem>
           </VList>
           <VCardText v-else class="text-body-2 text-medium-emphasis">
             Health is shown for open projects only.
+          </VCardText>
+        </VCard>
+
+        <VCard>
+          <VCardItem class="py-3">
+            <VCardTitle class="text-h6">Milestones</VCardTitle>
+            <VCardSubtitle>
+              {{ props.project.milestone_stats?.completed ?? 0 }} of {{ props.project.milestone_stats?.total ?? 0 }} completed
+            </VCardSubtitle>
+            <template #append>
+              <VBtn variant="text" size="small" @click="emit('go', 'milestones')">View all</VBtn>
+            </template>
+          </VCardItem>
+          <VDivider />
+          <div v-for="milestone in upcomingMilestones" :key="milestone.id" class="workload-row">
+            <div class="d-flex align-center gap-2 mb-1">
+              <VIcon icon="tabler-flag" size="16" :color="milestone.is_overdue ? 'error' : 'primary'" />
+              <span class="text-body-2 font-weight-medium text-truncate flex-grow-1">{{ milestone.name }}</span>
+              <span class="font-mono text-caption" :class="`text-${milestoneHint(milestone).color}`">{{ milestoneHint(milestone).text }}</span>
+            </div>
+            <VProgressLinear :model-value="milestone.task_stats?.percent ?? 0" :color="milestone.is_overdue ? 'error' : 'primary'" height="5" rounded />
+          </div>
+          <VCardText v-if="!upcomingMilestones.length" class="text-body-2 text-medium-emphasis">
+            {{ props.project.milestone_stats?.total ? "Every milestone is completed." : "No milestones yet." }}
           </VCardText>
         </VCard>
 

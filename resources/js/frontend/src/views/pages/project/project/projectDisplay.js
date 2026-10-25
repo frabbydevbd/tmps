@@ -29,37 +29,23 @@ export const daysUntil = (value) => {
   return Math.round((new Date(`${value}T00:00:00`) - today) / 86400000);
 };
 
+const HEALTH_COLORS = { on_track: "success", at_risk: "warning", off_track: "error" };
+
 /**
- * Project health from rules anyone can check, with the reasons that produced it:
- * - Off track: open and past its planned end.
- * - At risk: overdue or blocked tasks, or ending within 14 days with less than 70% done.
- * - On track: none of the above.
- * Closed and archived projects have no health.
+ * Project health as the server worked it out (rules in config/projects.php),
+ * with the reasons that produced it. Closed and archived projects have none.
  */
 export const projectHealth = (project) => {
-  if (!project || isClosedProject(project) || project.archived_at) return null;
-
-  const stats = project.task_stats ?? {};
-  const days = daysUntil(project.planned_end_date);
-  const reasons = [];
-  let level = "on_track";
-
-  if (days !== null && days < 0) {
-    level = "off_track";
-    reasons.push(`Past its planned end (${formatDate(project.planned_end_date)})`);
-  }
-  if (stats.overdue) reasons.push(`${stats.overdue} overdue task${stats.overdue === 1 ? "" : "s"}`);
-  if (stats.blocked) reasons.push(`${stats.blocked} blocked task${stats.blocked === 1 ? "" : "s"}`);
-  if (days !== null && days >= 0 && days <= 14 && (stats.percent ?? 0) < 70) {
-    reasons.push(`Ends in ${days} day${days === 1 ? "" : "s"} with ${stats.percent ?? 0}% done`);
-  }
-  if (level === "on_track" && reasons.length) level = "at_risk";
+  const health = project?.health;
+  if (!health) return null;
 
   return {
-    on_track: { level, label: "On track", color: "success", reasons: reasons.length ? reasons : ["No overdue or blocked tasks and the schedule holds"] },
-    at_risk: { level, label: "At risk", color: "warning", reasons },
-    off_track: { level, label: "Off track", color: "error", reasons },
-  }[level];
+    level: health.level,
+    label: health.label,
+    color: HEALTH_COLORS[health.level] ?? "secondary",
+    reasons: (health.reasons ?? []).map((reason) => reason.message),
+    details: health.reasons ?? [],
+  };
 };
 
 // Activity ------------------------------------------------------------------
@@ -75,6 +61,23 @@ const EVENTS = {
   restored: { label: "restored the project", icon: "tabler-restore", color: "success", kind: "archive" },
   member_added: { label: "added members", icon: "tabler-user-plus", color: "info", kind: "people" },
   member_removed: { label: "removed members", icon: "tabler-user-minus", color: "warning", kind: "people" },
+  milestone_added: { label: "added a milestone", icon: "tabler-flag-plus", color: "primary", kind: "milestones" },
+  milestone_updated: { label: "changed a milestone", icon: "tabler-flag", color: "info", kind: "milestones" },
+  milestone_completed: { label: "completed a milestone", icon: "tabler-flag-check", color: "success", kind: "milestones" },
+  milestone_reopened: { label: "reopened a milestone", icon: "tabler-flag", color: "warning", kind: "milestones" },
+  milestone_removed: { label: "removed a milestone", icon: "tabler-flag-minus", color: "secondary", kind: "milestones" },
+  deliverable_added: { label: "added a deliverable", icon: "tabler-package", color: "primary", kind: "milestones" },
+  deliverable_updated: { label: "changed a deliverable", icon: "tabler-package", color: "info", kind: "milestones" },
+  deliverable_status_changed: { label: "moved a deliverable", icon: "tabler-package-export", color: "primary", kind: "milestones" },
+  deliverable_removed: { label: "removed a deliverable", icon: "tabler-package-off", color: "secondary", kind: "milestones" },
+  budget_changed: { label: "changed the budget", icon: "tabler-coin", color: "info", kind: "changes" },
+  cost_added: { label: "recorded a cost", icon: "tabler-receipt", color: "primary", kind: "changes" },
+  cost_updated: { label: "corrected a cost", icon: "tabler-receipt", color: "info", kind: "changes" },
+  cost_removed: { label: "removed a cost", icon: "tabler-receipt-off", color: "secondary", kind: "changes" },
+  dependency_added: { label: "added a dependency", icon: "tabler-link-plus", color: "warning", kind: "changes" },
+  dependency_removed: { label: "removed a dependency", icon: "tabler-link-minus", color: "success", kind: "changes" },
+  duplicated: { label: "duplicated the project", icon: "tabler-copy", color: "info", kind: "changes" },
+  saved_as_template: { label: "saved the project as a template", icon: "tabler-template", color: "info", kind: "changes" },
 };
 
 export const ACTIVITY_KINDS = [
@@ -82,6 +85,7 @@ export const ACTIVITY_KINDS = [
   { value: "status", title: "Status" },
   { value: "changes", title: "Changes" },
   { value: "people", title: "People" },
+  { value: "milestones", title: "Plan" },
   { value: "archive", title: "Archive" },
 ];
 
@@ -96,6 +100,17 @@ const FIELD_LABELS = {
   planned_end_date: "Planned end",
   status: "Status",
   employees: "People",
+  milestone: "Milestone",
+  deliverable: "Deliverable",
+  budget: "Budget",
+  depends_on: "Waits on",
+  copy: "Copy",
+  template: "Template",
+  cost: "Cost",
+  owner_id: "Owner",
+  milestone_id: "Milestone",
+  due_date: "Target date",
+  tasks_unlinked: "Tasks unlinked",
 };
 
 const describeValue = (field, value) => {
@@ -112,7 +127,7 @@ export const describeChanges = (changes) =>
   Object.entries(changes ?? {})
     .filter(([field]) => FIELD_LABELS[field])
     .map(([field, change]) =>
-      field === "employees"
-        ? describeValue(field, change.to ?? change.from)
+      ["employees", "milestone", "deliverable", "cost", "depends_on", "copy", "template"].includes(field) && !(change.from && change.to)
+        ? `${field === "employees" ? "" : `${FIELD_LABELS[field]}: `}${describeValue(field, change.to ?? change.from)}`
         : `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`,
     );

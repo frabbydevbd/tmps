@@ -41,6 +41,7 @@ class MeetingSeries extends Model
             'template' => 'array',
             'generated_until' => 'date',
             'ended_at' => 'datetime',
+            'is_request' => 'boolean',
         ];
     }
 

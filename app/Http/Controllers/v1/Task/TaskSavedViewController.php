@@ -20,6 +20,14 @@ class TaskSavedViewController extends Controller
         return successResponse(TaskSavedViewResource::collection($data));
     }
 
+    /**
+     * Teams, departments and companies the user may share views with.
+     */
+    public function audiences(): JsonResponse
+    {
+        return successResponse($this->service->audiences());
+    }
+
     public function store(TaskSavedViewRequest $request): JsonResponse
     {
         $data = $this->service->storeTaskSavedView($request->validated());

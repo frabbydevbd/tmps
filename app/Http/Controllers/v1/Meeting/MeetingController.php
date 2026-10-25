@@ -139,7 +139,8 @@ class MeetingController extends Controller
 
     public function agenda(MeetingAgendaRequest $request, Meeting $meeting): JsonResponse
     {
-        $data = $this->content->saveAgenda($meeting, $request->validated()['items']);
+        $validated = $request->validated();
+        $data = $this->content->saveAgenda($meeting, $validated['items'], $validated['base_version'] ?? null, $validated['note'] ?? null);
 
         return successResponse(new MeetingResource($data), 'Agenda saved.');
     }

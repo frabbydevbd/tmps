@@ -15,12 +15,18 @@ export default [
   },
   {
     heading: "Work Management",
-    permission: ["project", "task", "meeting", "taskTemplate", "workload"],
+    permission: ["project", "task", "meeting", "taskTemplate", "workload", "timesheet", "report"],
   },
   {
     title: "Projects",
     icon: { icon: "tabler-folder" },
     to: { name: "project-project" },
+    permission: "project",
+  },
+  {
+    title: "Portfolio",
+    icon: { icon: "tabler-chart-dots-3" },
+    to: { name: "project-portfolio" },
     permission: "project",
   },
   {
@@ -36,16 +42,46 @@ export default [
     permission: "meeting",
   },
   {
+    title: "Decision Log",
+    icon: { icon: "tabler-gavel" },
+    to: { name: "meeting-decisions" },
+    permission: "meeting",
+  },
+  {
     title: "Team Workload",
     icon: { icon: "tabler-chart-bar" },
     to: { name: "workload-workload" },
     permission: "workload",
   },
   {
+    title: "Risks",
+    icon: { icon: "tabler-alert-triangle" },
+    to: { name: "insights-risks" },
+    permission: "task",
+  },
+  {
+    title: "Timesheet Approvals",
+    icon: { icon: "tabler-clock-check" },
+    to: { name: "time-tracking-approvals" },
+    permission: "timesheet",
+  },
+  {
+    title: "Reports",
+    icon: { icon: "tabler-report-analytics" },
+    to: { name: "report" },
+    permission: "report",
+  },
+  {
     title: "Task Templates",
     icon: { icon: "tabler-template" },
     to: { name: "task-task-template" },
     permission: "taskTemplate",
+  },
+  {
+    title: "Project Templates",
+    icon: { icon: "tabler-layout-board-split" },
+    to: { name: "project-project-template" },
+    permission: "projectTemplate",
   },
   {
     heading: "People",
@@ -99,7 +135,7 @@ export default [
   },
   {
     heading: "Settings",
-    permission: ["role", "gender", "taskStatus", "integration"],
+    permission: ["role", "gender", "taskStatus", "taskCustomField", "timeLock", "integration"],
   },
   {
     title: "Settings",
@@ -119,6 +155,16 @@ export default [
         title: "Task Statuses",
         to: { name: "task-task-status" },
         permission: "taskStatus",
+      },
+      {
+        title: "Task Fields",
+        to: { name: "task-task-custom-field" },
+        permission: "taskCustomField",
+      },
+      {
+        title: "Time Locks",
+        to: { name: "time-tracking-locks" },
+        permission: "timeLock",
       },
       {
         title: "Integrations",

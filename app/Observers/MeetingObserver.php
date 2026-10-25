@@ -60,7 +60,8 @@ class MeetingObserver
 
     public function created(Meeting $meeting): void
     {
-        if ($meeting->conference_provider) {
+        // A request gets its call and calendar event only once it is confirmed.
+        if ($meeting->conference_provider && ! $meeting->isRequested()) {
             self::queueSync($meeting);
         }
 

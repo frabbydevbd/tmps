@@ -56,6 +56,8 @@ export const useMyWorkStore = defineStore("MyWorkStore", {
     timesheet: null,
     timesheetFrom: null,
     isTimesheetLoading: false,
+    week: null,
+    isWeekBusy: false,
     history: null,
     historyTo: null,
     isHistoryLoading: false,
@@ -97,9 +99,52 @@ export const useMyWorkStore = defineStore("MyWorkStore", {
         const { data } = await api.get("/my-work/timesheet", { from: this.timesheetFrom });
         this.timesheet = data.data;
         this.timesheetFrom = data.data.window.from;
+        await this.fetchWeek();
       } finally {
         this.isTimesheetLoading = false;
       }
+    },
+
+    /** Approval status and lock date of the week on screen. */
+    async fetchWeek() {
+      try {
+        const response = await $api("/time-tracking/timesheets/mine", { query: { week: this.timesheetFrom } });
+        this.week = response.data;
+      } catch {
+        this.week = null;
+      }
+    },
+
+    async submitWeek(note = null) {
+      await this.changeWeek("/time-tracking/timesheets/submit", { week_start: this.week.week_start, note: note || null });
+    },
+
+    async withdrawWeek() {
+      await this.changeWeek("/time-tracking/timesheets/withdraw", { week_start: this.week.week_start });
+    },
+
+    async changeWeek(url, body) {
+      this.isWeekBusy = true;
+      try {
+        const response = await $api(url, { method: "POST", body });
+        this.week = response.data;
+        succesAlert(response.message);
+      } catch (error) {
+        errorAlert(error.data?.message ?? "The timesheet could not be updated.");
+      } finally {
+        this.isWeekBusy = false;
+      }
+    },
+
+    /** Why time on a day cannot change, or null when it can. */
+    lockReason(date) {
+      if (!this.week || !date) return null;
+      if (this.week.locked_until && date <= this.week.locked_until) return "locked";
+      if (date >= this.week.week_start && date <= this.week.week_end && ["submitted", "approved"].includes(this.week.status.value)) {
+        return this.week.status.value;
+      }
+
+      return null;
     },
 
     shiftWeek(direction) {
@@ -200,10 +245,15 @@ export const useMyWorkStore = defineStore("MyWorkStore", {
     },
 
     async deleteEntry(entry) {
-      const response = await api.delete(`/time-tracking/time-entry/${entry.id}`, { showMessage: true });
-      if (response) {
-        this.closeEntry();
-        await this.refreshAfterTimeChange();
+      try {
+        const response = await api.delete(`/time-tracking/time-entry/${entry.id}`, { showMessage: true });
+        if (response) {
+          this.closeEntry();
+          await this.refreshAfterTimeChange();
+        }
+      } catch (error) {
+        // A locked day answers 422, which the form helper does not announce.
+        if (error.status === 422) errorAlert(error.data?.errors?.work_date?.[0] ?? error.data?.message);
       }
     },
   },

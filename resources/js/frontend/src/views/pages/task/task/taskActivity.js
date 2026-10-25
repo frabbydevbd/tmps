@@ -31,6 +31,13 @@ const EVENTS = {
   time_logged: { label: "logged time", icon: "tabler-clock-plus", color: "primary" },
   time_updated: { label: "corrected logged time", icon: "tabler-clock-edit", color: "info" },
   time_removed: { label: "removed logged time", icon: "tabler-clock-minus", color: "secondary" },
+  comment_added: { label: "commented", icon: "tabler-message", color: "primary" },
+  comment_replied: { label: "replied to a comment", icon: "tabler-message-reply", color: "primary" },
+  comment_edited: { label: "edited a comment", icon: "tabler-message-2", color: "info" },
+  comment_deleted: { label: "deleted a comment", icon: "tabler-message-off", color: "secondary" },
+  attachment_added: { label: "attached a file", icon: "tabler-paperclip", color: "primary" },
+  attachment_removed: { label: "removed a file", icon: "tabler-file-off", color: "secondary" },
+  custom_field_changed: { label: "changed a field", icon: "tabler-forms", color: "info" },
 };
 export const eventOf = (activity) =>
   EVENTS[activity.event] ?? { label: activity.event, icon: "tabler-point", color: "secondary" };
@@ -49,6 +56,7 @@ const FIELD_LABELS = {
   team_id: "Team",
   parent_id: "Parent task",
   project_id: "Project",
+  milestone_id: "Milestone",
   assignee_id: "Assignee",
   reviewer_id: "Reviewer",
   task_status_id: "Status",
@@ -60,8 +68,10 @@ const FIELD_LABELS = {
   copy: "Copy",
   minutes: "Time",
   work_date: "Work date",
+  comment: "Comment",
+  attachment: "File",
 };
-const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy", "minutes", "work_date"];
+const SINGLE_VALUE_FIELDS = ["employees", "checklist_item", "depends_on", "rule", "copy", "minutes", "work_date", "comment", "attachment"];
 const PRIORITY_LABELS = { 1: "Low", 2: "Medium", 3: "High", 4: "Urgent" };
 
 const describeValue = (field, value) => {
@@ -78,9 +88,17 @@ const describeValue = (field, value) => {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 };
 
-export const describeChanges = (changes) =>
-  Object.entries(changes ?? {})
-    .filter(([field]) => FIELD_LABELS[field])
+export const describeChanges = (changes) => {
+  // Custom field changes carry the field's name with the values.
+  if (changes?.custom_field) {
+    const { name, from, to } = changes.custom_field;
+
+    return [`${name}: ${from ?? "none"} → ${to ?? "none"}`];
+  }
+
+  return Object.entries(changes ?? {})
+    // A deleted comment's text is gone, so its entry has nothing to show.
+    .filter(([field, change]) => FIELD_LABELS[field] && !(field === "comment" && !(change.to ?? change.from)?.name))
     .map(([field, change]) => {
       if (SINGLE_VALUE_FIELDS.includes(field) && !(change.from && change.to)) {
         return describeValue(field, change.to ?? change.from);
@@ -88,3 +106,4 @@ export const describeChanges = (changes) =>
 
       return `${FIELD_LABELS[field]}: ${describeValue(field, change.from)} → ${describeValue(field, change.to)}`;
     });
+};

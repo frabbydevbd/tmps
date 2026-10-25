@@ -2,8 +2,10 @@
 
 use App\Models\Employee\Employee;
 use App\Models\Meeting\Meeting;
+use App\Models\Meeting\MeetingActionItem;
 use App\Models\Meeting\MeetingActivity;
 use App\Models\Organization\Company;
+use App\Services\Meeting\MeetingPreparationService;
 use Database\Seeders\AccessSeeder;
 use Database\Seeders\DemoDataSeeder;
 use Database\Seeders\MeetingDemoSeeder;
@@ -73,4 +75,30 @@ test('running the walkthrough again adds nothing', function () {
     $this->seed(MeetingDemoSeeder::class);
 
     expect(Meeting::count())->toBe($count);
+});
+
+test('demo data prepares the sprint review and leaves standup items to carry forward', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $review = Meeting::where('title', 'Portal sprint review')->first();
+    expect($review->preparationItems()->count())->toBe(3)
+        ->and($review->agenda_version)->toBe(2)
+        ->and($review->agendaItems()->first()->title)->toBe('Release readiness');
+
+    $next = Meeting::where('title', 'Platform standup')->where('starts_at', '>', now())->orderBy('starts_at')->first();
+    expect(app(MeetingPreparationService::class)->carryForwardCount($next))->toBe(2)
+        ->and(MeetingActionItem::whereNotNull('carried_from_id')->count())->toBe(1);
+});
+
+test('demo data leaves approved minutes, minutes in review and a decision log', function () {
+    $this->seed(DemoDataSeeder::class);
+
+    $planning = Meeting::where('title', 'Portal release planning')->first();
+    expect($planning->minutesStatus())->toBe('approved')
+        ->and($planning->decisions()->count())->toBe(2)
+        ->and($planning->risks()->count())->toBe(2)
+        ->and($planning->minutes->versions()->first()->content['decisions'])->toHaveCount(2);
+
+    $standup = Meeting::where('title', 'Platform standup')->where('ends_at', '<', now())->orderByDesc('starts_at')->first();
+    expect($standup->minutesStatus())->toBe('in_review');
 });

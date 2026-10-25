@@ -47,7 +47,7 @@ const days = computed(() =>
           :key="meeting.id"
           :to="{ name: 'meeting-meeting-id', params: { id: meeting.id } }"
           class="event"
-          :class="[`event--${meetingType(meeting.type?.value).color}`, { 'is-cancelled': meeting.status === 'cancelled', 'is-pending': meeting.my_rsvp === 'invited' }]"
+          :class="[`event--${meetingType(meeting.type?.value).color}`, { 'is-cancelled': meeting.status === 'cancelled', 'is-pending': meeting.my_rsvp === 'invited', 'is-request': meeting.status === 'requested' }]"
         >
           <span class="event__time">{{ localTime(meeting.starts_at) }}–{{ localTime(meeting.ends_at) }}</span>
           <span class="event__title">{{ meeting.title }}</span>
@@ -186,5 +186,10 @@ const days = computed(() =>
 .event__meta {
   font-size: 11px;
   opacity: 0.75;
+}
+/* Not confirmed yet: outlined, so it reads as a hold rather than a booking. */
+.event.is-request {
+  border: 1px dashed currentColor;
+  background: transparent !important;
 }
 </style>

@@ -44,6 +44,7 @@ class TaskSavedViewRequest extends FormRequest
             'filters.priority' => ['nullable', Rule::in(array_keys(Task::PRIORITIES))],
             'filters.task_status_id' => 'nullable|integer',
             'filters.project_id' => 'nullable|integer',
+            'filters.milestone_id' => 'nullable|integer',
             'filters.company_id' => 'nullable|integer',
             'filters.branch_id' => 'nullable|integer',
             'filters.department_id' => 'nullable|integer',
@@ -51,6 +52,10 @@ class TaskSavedViewRequest extends FormRequest
             'filters.unassigned' => 'nullable|boolean',
             'filters.blocked' => 'nullable|boolean',
             'filters.overdue' => 'nullable|boolean',
+            'columns' => ['nullable', 'array', 'max:'.count(TaskSavedView::TABLE_COLUMNS)],
+            'columns.*' => ['string', Rule::in(TaskSavedView::TABLE_COLUMNS)],
+            'audience' => ['sometimes', 'nullable', Rule::in(TaskSavedView::AUDIENCES)],
+            'audience_id' => ['nullable', 'required_with:audience', 'integer'],
         ];
     }
 }

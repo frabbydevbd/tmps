@@ -269,11 +269,15 @@ final class MeetingService
         $this->assertProject($data['project_id'] ?? null);
 
         [$startsAt, $endsAt, $timezone] = $this->localWindow($data);
+        // A request waits for answers; with nobody else invited there is nobody to ask.
+        $others = count($participants) - 1;
+        $asRequest = ! empty($data['request']) && $others > 0;
         $details = [
             ...array_intersect_key($data, array_flip(Meeting::TEMPLATE_FIELDS)),
             'organizer_id' => $data['organizer_id'],
             'visibility' => $data['visibility'] ?? Meeting::VISIBILITY_PARTICIPANTS,
             'type' => $data['type'] ?? 'meeting',
+            ...($asRequest ? ['confirmation' => $others === 1 ? Meeting::CONFIRM_AUTO : Meeting::CONFIRM_ORGANIZER] : []),
         ];
 
         $rule = isset($data['recurrence']) ? $this->rule($data['recurrence'], $startsAt) : null;
@@ -287,7 +291,7 @@ final class MeetingService
         $conflicts = $this->findConflicts(array_keys($participants), array_values($windows));
         $this->enforceConflictPolicy($conflicts);
 
-        $first = DB::transaction(function () use ($details, $participants, $rule, $windows, $timezone, $organizer, $startsAt, $endsAt) {
+        $first = DB::transaction(function () use ($details, $participants, $rule, $windows, $timezone, $organizer, $startsAt, $endsAt, $asRequest) {
             $series = null;
             if ($rule) {
                 $series = MeetingSeries::create([
@@ -298,6 +302,7 @@ final class MeetingService
                     'timezone' => $timezone,
                     'template' => [...$details, 'participants' => $this->participantTemplate($participants)],
                     'generated_until' => array_key_last($windows),
+                    'is_request' => isset($details['confirmation']),
                 ]);
             }
 
@@ -306,12 +311,16 @@ final class MeetingService
                 $meeting = $this->createOccurrence($details, $participants, $organizer->company_id, $start, $end, $timezone, $series, $series ? $date : null);
                 $first ??= $meeting;
             }
-            $this->record($first, 'created', $series ? ['recurrence' => ['to' => $this->describeRule($series->rule())]] : null);
+            $this->record($first, $asRequest ? 'requested' : 'created', $series ? ['recurrence' => ['to' => $this->describeRule($series->rule())]] : null);
 
             return $first;
         });
 
-        $this->notify($first, array_keys($participants), MeetingNotification::INVITED, isSeries: (bool) $rule);
+        if ($asRequest) {
+            app(MeetingRequestService::class)->announce($first);
+        } else {
+            $this->notify($first, array_keys($participants), MeetingNotification::INVITED, isSeries: (bool) $rule);
+        }
 
         // Refreshed: the video call is created once the meeting is committed.
         return ['meeting' => $this->showMeeting($first->refresh()), 'conflicts' => $conflicts];
@@ -326,8 +335,23 @@ final class MeetingService
             'actionItems.assignee:id,name,code,image',
             'actionItems.task:id,code,title,task_status_id,due_date,assignee_id,archived_at',
             'actionItems.task.status:id,name,color,category',
+            'actionItems.carriedFrom.meeting:id,code,starts_at',
+            'actionItems.carriedTo.meeting:id,code,starts_at',
+            'actionItems.deferrals.user:id,name',
+            'actionItems.escalations',
+            'preparationItems.owner:id,name,code,image',
+            'preparationItems.doneBy:id,name,image,email',
+            'decisions.owner:id,name,code,image',
+            'decisions.task:id,code,title,task_status_id',
+            'decisions.task.status:id,name,color,category',
+            'risks.owner:id,name,code,image',
+            'minutes',
         ]);
+        app(MeetingOutcomeService::class)->addTaskVisibility($meeting->decisions);
         $this->addAbilities(new Collection([$meeting]));
+        $preparation = app(MeetingPreparationService::class);
+        $meeting->readiness = $preparation->readiness($meeting);
+        $meeting->carryForwardCount = ($meeting->abilities['manage'] ?? false) ? $preparation->carryForwardCount($meeting) : null;
         $taskIds = $meeting->actionItems->pluck('task_id')->filter()->all();
         $meeting->visibleTaskIds = $taskIds ? Task::accessible()->whereIn('tasks.id', $taskIds)->pluck('tasks.id')->all() : [];
 
@@ -352,6 +376,10 @@ final class MeetingService
         }
 
         $fields = array_intersect_key($data, array_flip([...Meeting::TEMPLATE_FIELDS, 'notes']));
+        if (array_key_exists('notes', $fields) && $fields['notes'] !== $meeting->notes) {
+            // The notes are the minutes' summary.
+            MeetingMinutesService::assertEditable($meeting);
+        }
         foreach (['organizer_id', 'chair_id', 'project_id'] as $column) {
             if (array_key_exists($column, $fields) && $fields[$column] !== null) {
                 $fields[$column] = (int) $fields[$column];
@@ -415,6 +443,12 @@ final class MeetingService
             }
         });
 
+        if ($meeting->isRequested() && ($added || $rescheduled)) {
+            // A request whose time moved is answered again; new people are asked.
+            app(MeetingRequestService::class)->afterChange($meeting->refresh(), $rescheduled, $added);
+
+            return ['meeting' => $this->showMeeting($meeting->refresh()), 'conflicts' => $conflicts];
+        }
         if ($added) {
             $this->notify($meeting, $added, MeetingNotification::INVITED);
         }
@@ -436,6 +470,10 @@ final class MeetingService
         $user = auth('api')->user();
         $this->assertManageable($meeting, $user);
         $this->assertNotCancelled($meeting);
+        if ($meeting->isRequested()) {
+            // Withdrawing a request closes it as a whole; it was never on calendars.
+            return app(MeetingRequestService::class)->close($meeting, $data['reason'] ?? 'Withdrawn by the organizer.', $user);
+        }
 
         $scope = $meeting->series_id ? ($data['scope'] ?? self::SCOPE_THIS) : self::SCOPE_THIS;
         $reason = $data['reason'] ?? null;
@@ -496,7 +534,12 @@ final class MeetingService
 
         DB::transaction(function () use ($meeting, $data, $participant, $employeeId) {
             $rows = collect([$participant]);
-            if ($meeting->series_id && ($data['scope'] ?? self::SCOPE_THIS) === self::SCOPE_FOLLOWING) {
+            if ($meeting->isRequested() && $meeting->series_id) {
+                // A request is answered once for the whole series.
+                $rows = MeetingParticipant::where('employee_id', $employeeId)
+                    ->whereHas('meeting', fn ($q) => $q->where('series_id', $meeting->series_id)->where('status', Meeting::STATUS_REQUESTED))
+                    ->get();
+            } elseif ($meeting->series_id && ($data['scope'] ?? self::SCOPE_THIS) === self::SCOPE_FOLLOWING) {
                 $rows = MeetingParticipant::where('employee_id', $employeeId)
                     ->whereHas('meeting', fn ($q) => $q->where('series_id', $meeting->series_id)
                         ->where('status', Meeting::STATUS_SCHEDULED)
@@ -512,6 +555,10 @@ final class MeetingService
                 ], $data['note'] ?? null);
             }
         });
+
+        if ($meeting->isRequested()) {
+            app(MeetingRequestService::class)->afterAnswer($meeting->refresh(), $employeeId, $data['response'], $data['note'] ?? null);
+        }
 
         return $this->showMeeting($meeting->refresh());
     }
@@ -938,6 +985,8 @@ final class MeetingService
      */
     private function createOccurrence(array $details, array $participants, int $companyId, CarbonImmutable $start, CarbonImmutable $end, string $timezone, ?MeetingSeries $series, ?string $date): Meeting
     {
+        // New meetings of a request (or of a series still waiting for confirmation) are requests too.
+        $isRequest = $series ? $series->is_request : isset($details['confirmation']);
         $meeting = Meeting::create([
             ...$details,
             'company_id' => $companyId,
@@ -946,7 +995,9 @@ final class MeetingService
             'starts_at' => $start,
             'ends_at' => $end,
             'timezone' => $timezone,
-            'status' => Meeting::STATUS_SCHEDULED,
+            'status' => $isRequest ? Meeting::STATUS_REQUESTED : Meeting::STATUS_SCHEDULED,
+            'confirmation' => $isRequest ? ($details['confirmation'] ?? $series?->template['confirmation'] ?? Meeting::CONFIRM_ORGANIZER) : null,
+            'requested_at' => $isRequest ? now() : null,
         ]);
         $meeting->forceFill(['code' => Meeting::codeFor($meeting->id)])->saveQuietly();
         $this->syncParticipants($meeting, $participants);
@@ -1059,7 +1110,8 @@ final class MeetingService
             ->join('meetings', 'meetings.id', '=', 'meeting_participants.meeting_id')
             ->whereIn('meeting_participants.employee_id', $employeeIds)
             ->where('meeting_participants.rsvp', '!=', 'declined')
-            ->where('meetings.status', Meeting::STATUS_SCHEDULED)
+            // Open requests hold the time too, so double booking shows early.
+            ->whereIn('meetings.status', [Meeting::STATUS_SCHEDULED, Meeting::STATUS_REQUESTED])
             ->when($excludeIds, fn ($q) => $q->whereNotIn('meetings.id', $excludeIds))
             ->when($excludeSeriesId, fn ($q) => $q->where(fn ($sq) => $sq->whereNull('meetings.series_id')->orWhere('meetings.series_id', '!=', $excludeSeriesId)))
             ->where(function ($q) use ($windows) {
@@ -1069,7 +1121,7 @@ final class MeetingService
             })
             ->orderBy('meetings.starts_at')
             ->limit(50)
-            ->get(['meeting_participants.employee_id', 'meetings.id', 'meetings.title', 'meetings.starts_at', 'meetings.ends_at', 'meetings.timezone']);
+            ->get(['meeting_participants.employee_id', 'meetings.id', 'meetings.title', 'meetings.starts_at', 'meetings.ends_at', 'meetings.timezone', 'meetings.status']);
 
         if ($rows->isEmpty()) {
             return [];
@@ -1080,6 +1132,7 @@ final class MeetingService
 
         return $rows->map(fn (object $row) => [
             'employee' => ['id' => (int) $row->employee_id, 'name' => $names[$row->employee_id] ?? null],
+            'is_request' => $row->status === Meeting::STATUS_REQUESTED,
             'meeting' => in_array($row->id, $visibleIds) ? [
                 'id' => (int) $row->id,
                 'title' => $row->title,
@@ -1200,6 +1253,7 @@ final class MeetingService
                 'respond' => (bool) $user->employee_id && $meeting->relationLoaded('participants')
                     && $meeting->participants->contains('employee_id', $user->employee_id),
                 'convert' => $manage && $user->check('task.create'),
+                'confirm' => $manage && $meeting->isRequested() && $user->check('meeting.edit'),
             ];
         });
     }
@@ -1279,7 +1333,7 @@ final class MeetingService
      *
      * @param  array<int, int>  $employeeIds
      */
-    private function notify(Meeting $meeting, array $employeeIds, string $kind, ?string $note = null, bool $isSeries = false, ?int $actorEmployeeId = null): void
+    public function notify(Meeting $meeting, array $employeeIds, string $kind, ?string $note = null, bool $isSeries = false, ?int $actorEmployeeId = null): void
     {
         $actorEmployeeId ??= auth('api')->user()?->employee_id;
         $recipients = User::whereIn('employee_id', array_diff($employeeIds, [$actorEmployeeId]))

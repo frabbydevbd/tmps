@@ -3,8 +3,10 @@ import navItems from "@/navigation/vertical";
 
 // Components
 import AppBreadcrumb from "@/layouts/components/AppBreadcrumb.vue";
+import NavBarNotifications from "@/layouts/components/NavBarNotifications.vue";
 import NavSearchBar from "@/layouts/components/NavSearchBar.vue";
 import UserProfile from "@/layouts/components/UserProfile.vue";
+import TimerPill from "@/views/pages/time-tracking/TimerPill.vue";
 
 // @layouts plugin
 import { usePermissionStore } from "@/store/Permission";
@@ -109,6 +111,8 @@ const newItems = computed(() => {
 
         <NavSearchBar class="d-none d-md-flex" />
 
+        <TimerPill />
+
         <VMenu v-if="newItems.length" location="bottom end">
           <template #activator="{ props: menuProps }">
             <VBtn v-bind="menuProps" size="small" prepend-icon="tabler-plus" class="app-topbar__new">
@@ -125,6 +129,8 @@ const newItems = computed(() => {
             />
           </VList>
         </VMenu>
+
+        <NavBarNotifications />
 
         <UserProfile />
       </div>

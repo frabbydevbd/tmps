@@ -10,6 +10,12 @@ class MeetingParticipant extends Model
 {
     public const RSVP_INVITED = 'invited';
 
+    public const RSVP_ACCEPTED = 'accepted';
+
+    public const RSVP_TENTATIVE = 'tentative';
+
+    public const RSVP_DECLINED = 'declined';
+
     public const RSVPS = ['invited', 'accepted', 'tentative', 'declined'];
 
     public const ATTENDANCE = ['attended', 'apologies', 'no_show'];

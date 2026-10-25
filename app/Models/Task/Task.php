@@ -8,6 +8,7 @@ use App\Models\Organization\Company;
 use App\Models\Organization\Department;
 use App\Models\Organization\Team;
 use App\Models\Project\Project;
+use App\Models\Project\ProjectMilestone;
 use App\Models\TimeTracking\TimeEntry;
 use App\Models\User;
 use App\Traits\TracksUserActions;
@@ -51,7 +52,7 @@ class Task extends Model
 
     public const MAX_STORY_POINTS = 100;
 
-    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'story_points', 'start_date', 'due_date', 'created_at', 'updated_at'];
+    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'story_points', 'estimate_minutes', 'start_date', 'due_date', 'completed_at', 'created_at', 'updated_at'];
 
     /**
      * List groupings and the column each one groups by.
@@ -102,6 +103,14 @@ class Task extends Model
      */
     public ?Collection $seriesOccurrences = null;
 
+    /**
+     * Custom fields that apply to this task, with their values, computed for
+     * the detail response only.
+     *
+     * @var Collection<int, array<string, mixed>>|null
+     */
+    public ?Collection $customFieldValues = null;
+
     protected function casts(): array
     {
         return [
@@ -112,6 +121,7 @@ class Task extends Model
             'assignee_id' => 'integer',
             'reviewer_id' => 'integer',
             'project_id' => 'integer',
+            'milestone_id' => 'integer',
             'department_id' => 'integer',
             'team_id' => 'integer',
             'estimate_minutes' => 'integer',
@@ -169,6 +179,11 @@ class Task extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    public function milestone(): BelongsTo
+    {
+        return $this->belongsTo(ProjectMilestone::class, 'milestone_id');
     }
 
     public function reviewer(): BelongsTo
@@ -254,6 +269,16 @@ class Task extends Model
     public function activities(): HasMany
     {
         return $this->hasMany(TaskActivity::class);
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(TaskComment::class);
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(TaskAttachment::class);
     }
 
     public function archivedBy(): BelongsTo
@@ -453,7 +478,7 @@ class Task extends Model
                 });
             }
 
-            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id', 'project_id'] as $column) {
+            foreach (['task_status_id', 'priority', 'assignee_id', 'parent_id', 'project_id', 'milestone_id'] as $column) {
                 if (! empty($data[$column])) {
                     $q->whereIn("tasks.{$column}", (array) $data[$column]);
                 }
