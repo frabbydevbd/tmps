@@ -1,3 +1,4 @@
+import { DEFAULT_TABLE_COLUMNS, TABLE_COLUMNS } from "@/views/pages/task/task/taskTableColumns.js";
 import ApiCrud from "@/@core/utils/api/ApiCrud";
 import { defineStore } from "pinia";
 import Swal from "sweetalert2";
@@ -33,8 +34,10 @@ const api = new ApiCrud({
 
 export const TASK_LAYOUTS = [
   { value: "list", title: "List", icon: "tabler-list-details" },
+  { value: "table", title: "Table", icon: "tabler-table" },
   { value: "board", title: "Board", icon: "tabler-layout-kanban" },
   { value: "timeline", title: "Timeline", icon: "tabler-timeline" },
+  { value: "calendar", title: "Calendar", icon: "tabler-calendar-month" },
 ];
 
 export const TASK_GROUPINGS = [
@@ -59,6 +62,17 @@ const storedLayout = () => {
   }
 };
 
+const COLUMNS_STORAGE_KEY = "task.table.columns";
+const storedColumns = () => {
+  try {
+    const value = JSON.parse(localStorage.getItem(COLUMNS_STORAGE_KEY));
+
+    return Array.isArray(value) ? value.filter((key) => TABLE_COLUMNS.some((column) => column.key === key)) : DEFAULT_TABLE_COLUMNS;
+  } catch {
+    return DEFAULT_TABLE_COLUMNS;
+  }
+};
+
 const toIsoDate = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
@@ -68,6 +82,19 @@ const startOfWeek = (date) => {
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
 
   return start;
+};
+
+// Calendar weeks start on Saturday, as in config/workload.php.
+const CALENDAR_WEEK_STARTS_ON = 6;
+
+/** The 6-week grid that shows a month: first and last day, inclusive. */
+export const calendarGrid = (month) => {
+  const [year, monthIndex] = month.split("-").map(Number);
+  const first = new Date(year, monthIndex - 1, 1);
+  const start = new Date(year, monthIndex - 1, 1 - ((first.getDay() - CALENDAR_WEEK_STARTS_ON + 7) % 7));
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 41);
+
+  return { from: toIsoDate(start), to: toIsoDate(end) };
 };
 
 export const TIMELINE_ZOOMS = {
@@ -194,8 +221,12 @@ export const useTaskStore = defineStore("TaskStore", {
 
       return toIsoDate(start);
     })(),
+    calendar: { tasks: [], undated_count: 0, truncated: false },
+    calendarMonth: toIsoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+    tableColumns: storedColumns(),
     savedViews: [],
     activeViewId: null,
+    shareAudiences: [],
     drawerTaskId: null,
     // Tree view: subtasks loaded per expanded parent id.
     children: {},
@@ -251,7 +282,8 @@ export const useTaskStore = defineStore("TaskStore", {
     async get(isMethod) {
       this.isLoading = true;
       // Show the task tree only when nothing narrows the list; filters show a flat result.
-      this.search.tree_roots = this.isTreeView ? 1 : null;
+      // The table is flat: subtasks are rows of their own, not a tree.
+      this.search.tree_roots = this.isTreeView && this.layout !== "table" ? 1 : null;
       api
         .all("/task/task", this.tasks, isMethod)
         .then(({ data }) => {
@@ -272,6 +304,7 @@ export const useTaskStore = defineStore("TaskStore", {
     load() {
       if (this.layout === "board") return this.fetchBoard();
       if (this.layout === "timeline") return this.fetchTimeline();
+      if (this.layout === "calendar") return this.fetchCalendar();
 
       return this.get();
     },
@@ -396,6 +429,65 @@ export const useTaskStore = defineStore("TaskStore", {
       }
     },
 
+    // Calendar --------------------------------------------------------------
+    async fetchCalendar() {
+      this.isLoading = true;
+      try {
+        // The timeline query returns every task whose dates touch the grid.
+        const { data } = await api.get("/task/timeline", { ...this.filterParams, ...calendarGrid(this.calendarMonth) });
+        this.calendar = data.data;
+      } finally {
+        this.isLoading = false;
+      }
+    },
+
+    shiftCalendar(direction) {
+      const [year, month] = this.calendarMonth.split("-").map(Number);
+      this.calendarMonth = toIsoDate(new Date(year, month - 1 + direction, 1));
+      this.fetchCalendar();
+    },
+
+    calendarToday() {
+      this.calendarMonth = toIsoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+      this.fetchCalendar();
+    },
+
+    /**
+     * Drop a task on another day: the due date moves there and a start date
+     * moves with it, so the task keeps its length.
+     */
+    async moveOnCalendar(task, date) {
+      const current = task.due_date ?? task.start_date;
+      if (!current || current === date) return;
+      const shift = (value) => {
+        if (!value) return value;
+        const [year, month, day] = value.split("-").map(Number);
+        const days = Math.round((new Date(`${date}T00:00:00`) - new Date(`${current}T00:00:00`)) / 86400000);
+
+        return toIsoDate(new Date(year, month - 1, day + days));
+      };
+      const dates = task.due_date ? { due_date: date, start_date: shift(task.start_date) } : { start_date: date };
+      this.calendar = { ...this.calendar, tasks: this.calendar.tasks.map((row) => (row.id === task.id ? { ...row, ...dates } : row)) };
+      try {
+        const response = await $api(`/task/task/${task.id}`, { method: "PATCH", body: { ...dates, lock_version: task.lock_version } });
+        this.syncTask(response.data);
+      } catch (error) {
+        const firstError = Object.values(error.data?.errors ?? {})[0]?.[0];
+        errorAlert(error.status === 409 ? "Someone else changed this task. The calendar was refreshed." : firstError ?? error.data?.message ?? "Could not change the dates.");
+        this.fetchCalendar();
+      }
+    },
+
+    // Table -----------------------------------------------------------------
+    setTableColumns(columns) {
+      this.tableColumns = TABLE_COLUMNS.map((column) => column.key).filter((key) => columns.includes(key));
+      try {
+        localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(this.tableColumns));
+      } catch {
+        // Private windows may block storage; the columns still apply for this visit.
+      }
+    },
+
     // Saved views -------------------------------------------------------------
     async fetchSavedViews() {
       const { data } = await api.show("/task/saved-view");
@@ -409,13 +501,14 @@ export const useTaskStore = defineStore("TaskStore", {
         name,
         layout: this.layout,
         group_by: this.search.group_by,
+        columns: this.layout === "table" ? this.tableColumns : null,
         // Inside a project the project is fixed by the page, not by the view.
         filters: this.contextProjectId ? filters : { ...filters, ...(projectId ? { project_id: projectId } : {}) },
       };
     },
 
-    async saveView(name) {
-      const response = await request("/task/saved-view", { method: "POST", body: this.viewPayload(name) });
+    async saveView(name, sharing = {}) {
+      const response = await request("/task/saved-view", { method: "POST", body: { ...this.viewPayload(name), ...sharing } });
       succesAlert(response.message);
       await this.fetchSavedViews();
       this.activeViewId = response.data.id;
@@ -424,6 +517,22 @@ export const useTaskStore = defineStore("TaskStore", {
     async updateView(view) {
       const response = await request(`/task/saved-view/${view.id}`, { method: "PUT", body: this.viewPayload(view.name) });
       succesAlert(response.message);
+      await this.fetchSavedViews();
+    },
+
+    /** Who the user may share views with (empty without the sharing permission). */
+    async fetchShareAudiences() {
+      const response = await $api("/task/saved-view/audiences");
+      this.shareAudiences = response.data;
+    },
+
+    /** Change only who a view is shared with; its filters stay as saved. */
+    async shareView(view, sharing) {
+      const response = await request(`/task/saved-view/${view.id}`, {
+        method: "PUT",
+        body: { name: view.name, layout: view.layout, group_by: view.group_by, filters: view.filters, columns: view.columns, ...sharing },
+      });
+      succesAlert(sharing.audience ? `Shared with ${this.shareAudiences.find((option) => option.audience === sharing.audience && option.id === sharing.audience_id)?.name ?? "the group"}.` : "The view is private again.");
       await this.fetchSavedViews();
     },
 
@@ -453,6 +562,7 @@ export const useTaskStore = defineStore("TaskStore", {
       this.search.search_data = "";
       Object.assign(this.search, view.filters, { page: 1, group_by: view.group_by });
       if (this.contextProjectId) this.search.project_id = this.contextProjectId;
+      if (view.columns?.length) this.setTableColumns(view.columns);
       this.setLayout(view.layout);
       this.activeViewId = view.id;
     },
@@ -483,6 +593,12 @@ export const useTaskStore = defineStore("TaskStore", {
         } else {
           from.tasks = from.tasks.map((item) => (item.id === task.id ? card : item));
         }
+      }
+      if (this.calendar.tasks?.length) {
+        this.calendar = {
+          ...this.calendar,
+          tasks: this.calendar.tasks.map((row) => (row.id === task.id ? { ...row, ...task } : row)),
+        };
       }
       if (this.timeline.tasks?.length) {
         this.timeline = {

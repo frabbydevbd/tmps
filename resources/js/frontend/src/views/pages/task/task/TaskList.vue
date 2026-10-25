@@ -11,12 +11,15 @@ import {
 import { useTaskStatusStore } from "@/store/features/task/TaskStatus.js";
 import TaskBoard from "@/views/pages/task/task/TaskBoard.vue";
 import TaskBulkBar from "@/views/pages/task/task/TaskBulkBar.vue";
+import TaskCalendar from "@/views/pages/task/task/TaskCalendar.vue";
+import TaskColumnsMenu from "@/views/pages/task/task/TaskColumnsMenu.vue";
 import TaskDrawer from "@/views/pages/task/task/TaskDrawer.vue";
 import TaskForm from "@/views/pages/task/task/TaskForm.vue";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
 import TaskRow from "@/views/pages/task/task/TaskRow.vue";
 import TaskSavedViewsMenu from "@/views/pages/task/task/TaskSavedViewsMenu.vue";
+import TaskTable from "@/views/pages/task/task/TaskTable.vue";
 import TaskTimeline from "@/views/pages/task/task/TaskTimeline.vue";
 import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
 import {
@@ -139,9 +142,9 @@ const statusFacetItems = computed(() => statuses.value.map((status) => ({ value:
 // "24 tasks · grouped by status" under the page title.
 const headerSummary = computed(() => {
   let count = null;
-  if (taskStore.layout === "list") count = tasks.value?.meta?.total;
+  if (isPaged.value) count = tasks.value?.meta?.total;
   else if (taskStore.layout === "board") count = (taskStore.board.columns ?? []).reduce((sum, column) => sum + column.total, 0);
-  else count = taskStore.timeline.tasks?.length;
+  else if (taskStore.layout === "timeline") count = taskStore.timeline.tasks?.length;
   const parts = [];
   if (count !== null && count !== undefined) parts.push(`${count} task${count === 1 ? "" : "s"}${taskStore.layout === "timeline" ? " scheduled in this period" : ""}`);
   if (search.involvement) parts.push(involvementItems.find((tab) => tab.value === search.involvement)?.title.toLowerCase());
@@ -229,11 +232,15 @@ const layout = computed({
   set: (value) => taskStore.setLayout(value),
 });
 const isList = computed(() => taskStore.layout === "list");
+// List and table page through the same list API.
+const isPaged = computed(() => ["list", "table"].includes(taskStore.layout));
 
 watch(
   () => taskStore.layout,
   (value) => {
-    taskStore.load();
+    // The table is never grouped; clearing the grouping reloads the list itself.
+    if (value === "table" && search.group_by) search.group_by = null;
+    else taskStore.load();
     if (!props.layoutLock && route.query.view !== value) router.replace({ query: { ...route.query, view: value === "list" ? undefined : value } });
   },
 );
@@ -278,6 +285,13 @@ const toggleGroup = (key) => {
 };
 watch(() => search.group_by, () => (collapsedGroups.value = []));
 
+// Table headers sort too; keep the menu's choice in step with them.
+watch(
+  () => [search.sort_by, search.sort_direction],
+  ([sortBy, direction]) => {
+    sort.value = sortBy ? `${sortBy}:${direction}` : null;
+  },
+);
 watch(sort, (value) => {
   const [sortBy, direction] = value ? value.split(":") : [null, null];
   search.sort_by = sortBy;
@@ -539,11 +553,13 @@ onBeforeUnmount(() => {
             </VList>
           </VMenu>
 
-          <VMenu v-if="isList" location="bottom end">
+          <TaskColumnsMenu v-if="taskStore.layout === 'table'" :compact="isNarrow" />
+
+          <VMenu v-if="isPaged" location="bottom end">
             <template #activator="{ props: menuProps }">
               <button v-bind="menuProps" type="button" class="facet-btn" aria-label="Sort and page size">
                 <VIcon icon="tabler-arrows-sort" size="14" />
-                <VTooltip activator="parent">{{ sortOptions.find((option) => option.value === sort)?.title }} · {{ search.paginate }} per page</VTooltip>
+                <VTooltip activator="parent">{{ sortOptions.find((option) => option.value === sort)?.title ?? "Sorted by a column" }} · {{ search.paginate }} per page</VTooltip>
               </button>
             </template>
             <VList density="compact" min-width="220">
@@ -580,7 +596,7 @@ onBeforeUnmount(() => {
 
     <VCard>
 
-      <div v-if="taskPermission?.create && isList" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
+      <div v-if="taskPermission?.create && isPaged" class="quick-add d-flex flex-wrap align-center gap-2 px-4 py-3">
         <VIcon icon="tabler-plus" class="text-medium-emphasis" />
         <input
           v-model="quickAdd.title"
@@ -594,11 +610,13 @@ onBeforeUnmount(() => {
         </div>
         <VBtn size="small" :loading="quickAdd.busy" :disabled="!quickAdd.title.trim()" @click="submitQuickAdd">Add</VBtn>
       </div>
-      <VDivider v-if="taskPermission?.create && isList" />
+      <VDivider v-if="taskPermission?.create && isPaged" />
 
       <TaskBoard v-if="taskStore.layout === 'board'" />
 
       <TaskTimeline v-else-if="taskStore.layout === 'timeline'" />
+
+      <TaskCalendar v-else-if="taskStore.layout === 'calendar'" />
 
       <VSkeletonLoader
         v-else-if="taskStore.isLoading && !tasks?.data"
@@ -672,9 +690,12 @@ onBeforeUnmount(() => {
           </template>
         </VList>
 
-        <!-- Desktop: table -->
-        <TaskBulkBar v-if="!smAndDown && taskPermission?.edit" />
-        <VTable v-if="!smAndDown" class="task-table text-no-wrap">
+        <!-- Desktop: the configurable table layout -->
+        <TaskTable v-if="!smAndDown && taskStore.layout === 'table'" />
+
+        <!-- Desktop: list -->
+        <TaskBulkBar v-if="!smAndDown && isList && taskPermission?.edit" />
+        <VTable v-if="!smAndDown && isList" class="task-table text-no-wrap">
           <thead>
             <tr>
               <th v-if="taskPermission?.edit || taskStore.isTreeView" style="inline-size: 4.5rem" class="ps-2">
@@ -721,7 +742,7 @@ onBeforeUnmount(() => {
       </div>
 
       <table-pagination
-        v-if="isList && tasks?.meta && tasks?.data?.length"
+        v-if="isPaged && tasks?.meta && tasks?.data?.length"
         :last-page="tasks.meta.last_page"
         :page="tasks.meta.current_page"
         :items-per-page="tasks.meta.per_page"

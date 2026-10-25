@@ -58,6 +58,7 @@ export const usePermissionStore = defineStore({
         create: false,
         edit: false,
         delete: false,
+        shareView: false,
       },
       project: {
         access: false,
@@ -192,6 +193,7 @@ export const usePermissionStore = defineStore({
             create: false,
             edit: false,
             delete: false,
+            shareView: false,
           },
           project: {
             access: false,
@@ -325,6 +327,7 @@ export const usePermissionStore = defineStore({
           if (permission.slug === "task.edit") permissions.task.edit = true;
           if (permission.slug === "task.destroy")
             permissions.task.delete = true;
+          if (permission.slug === "task-view.share") permissions.task.shareView = true;
           if (permission.slug === "project.access") permissions.project.access = true;
           if (permission.slug === "project.create") permissions.project.create = true;
           if (permission.slug === "project.edit") permissions.project.edit = true;
