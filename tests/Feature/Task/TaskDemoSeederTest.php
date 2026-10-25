@@ -135,8 +135,9 @@ test('demo data gives the demo logins saved views for each layout', function () 
     $manager = User::where('email', 'demo.manager@tmps.test')->first();
     $views = TaskSavedView::where('user_id', $manager->id)->get();
 
-    expect($views)->toHaveCount(5)
-        ->and($views->pluck('layout')->unique()->sort()->values()->all())->toBe(['board', 'list', 'timeline'])
+    // TaskViewDemoSeeder adds 5 for the manager and 2 for the member; SharedViewDemoSeeder 3 and 1 more.
+    expect($views)->toHaveCount(8)
+        ->and($views->pluck('layout')->unique()->sort()->values()->all())->toBe(['board', 'calendar', 'list', 'table', 'timeline'])
         ->and($views->firstWhere('name', 'Portal plan')->filters)->toHaveKey('project_id')
-        ->and(TaskSavedView::count())->toBe(7);
+        ->and(TaskSavedView::count())->toBe(11);
 });
