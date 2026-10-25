@@ -6,6 +6,7 @@ use App\Http\Controllers\v1\Authentication\TwoFactorAuthController;
 use App\Http\Controllers\v1\Authorization\RoleManageController;
 use App\Http\Controllers\v1\Configaration\GenderController;
 use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
+use App\Http\Controllers\v1\Insight\InsightController;
 use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
 use App\Http\Controllers\v1\Meeting\MeetingController;
 use App\Http\Controllers\v1\Meeting\MeetingFollowUpController;
@@ -130,6 +131,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             Route::post('restore', [ProjectController::class, 'restore'])->middleware('permission:project.destroy')->name('project.restore');
             Route::post('status', [ProjectController::class, 'status'])->middleware('permission:project.edit')->name('project.status');
             Route::get('activities', [ProjectController::class, 'activities'])->middleware('permission:project.access')->name('project.activities');
+            Route::get('summary', [InsightController::class, 'projectSummary'])->middleware('permission:project.access')->name('project.summary');
             Route::post('duplicate', [ProjectTemplateController::class, 'duplicate'])->middleware('permission:project.create')->name('project.duplicate');
             Route::post('save-as-template', [ProjectTemplateController::class, 'saveFromProject'])->middleware('permission:project-template.create')->name('project.save-as-template');
             Route::get('milestones', [ProjectMilestoneController::class, 'index'])->middleware('permission:project.access')->name('project.milestone.index');
@@ -175,6 +177,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
             ->parameters(['saved-view' => 'savedView'])->middleware('permission:task.access')->names('task-saved-view');
         Route::get('board', [TaskController::class, 'board'])->middleware('permission:task.access')->name('task.board');
         Route::get('timeline', [TaskController::class, 'timeline'])->middleware('permission:task.access')->name('task.timeline');
+        Route::get('interpret', [InsightController::class, 'interpret'])->middleware('permission:task.access')->name('task.interpret');
         Route::get('active/tags', [TaskController::class, 'getActiveTag'])->middleware('permission:task.access')->name('task-tag.active');
         Route::get('active/tasks', [TaskController::class, 'getActiveTask'])->middleware('permission:task.access')->name('task.active');
         Route::get('create-context', [TaskController::class, 'createContext'])->middleware('permission:task.access')->name('task.create-context');
@@ -183,6 +186,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::post('bulk', [TaskController::class, 'bulk'])->middleware('permission:task.edit')->name('task.bulk');
         Route::apiResource('task', TaskController::class)->middleware('permission:task');
         Route::prefix('task/{task}')->group(function () {
+            Route::get('schedule-suggestion', [InsightController::class, 'scheduleSuggestion'])->middleware('permission:task.access')->name('task.schedule-suggestion');
             Route::post('subtasks', [TaskController::class, 'storeSubtask'])->middleware('permission:task.access')->name('task.subtask.store');
             Route::post('duplicate', [TaskController::class, 'duplicate'])->middleware('permission:task.create')->name('task.duplicate');
             Route::post('restore', [TaskController::class, 'restore'])->middleware('permission:task.destroy')->name('task.restore');
@@ -219,8 +223,16 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         });
     });
 
+    // Rules-based risks over work the user can see; responses check who manages each subject.
+    Route::prefix('insights')->middleware('permission:task.access')->group(function () {
+        Route::get('risks', [InsightController::class, 'risks'])->name('insight.risks');
+        Route::post('risks/respond', [InsightController::class, 'respondToRisk'])->name('insight.risks.respond');
+        Route::get('risks/history', [InsightController::class, 'riskHistory'])->name('insight.risks.history');
+    });
+
     Route::prefix('workload')->group(function () {
         Route::get('workload', [WorkloadController::class, 'index'])->middleware('permission:workload.access')->name('workload.index');
+        Route::get('recommendations', [InsightController::class, 'workloadRecommendations'])->middleware('permission:workload.access')->name('workload.recommendations');
         Route::get('employee/{employee}/capacity', [EmployeeCapacityController::class, 'index'])->middleware('permission:workload.access')->name('employee-capacity.index');
         Route::post('employee/{employee}/capacity', [EmployeeCapacityController::class, 'store'])->middleware('permission:workload.edit')->name('employee-capacity.store');
         Route::put('capacity/{capacity}', [EmployeeCapacityController::class, 'update'])->middleware('permission:workload.edit')->name('employee-capacity.update');

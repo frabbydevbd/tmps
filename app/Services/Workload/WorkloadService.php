@@ -217,6 +217,55 @@ final class WorkloadService
     }
 
     /**
+     * One person's capacity and planned minutes per day, counted the same way
+     * as the workload view. The given task is left out, so it can be planned
+     * into the free time that remains.
+     *
+     * @return array<string, array{date: string, working: bool, capacity_minutes: int, assigned_minutes: float}>
+     */
+    public function dailyLoad(int $employeeId, CarbonImmutable $from, CarbonImmutable $to, ?int $exceptTaskId = null): array
+    {
+        $records = EmployeeCapacity::where('employee_id', $employeeId)->orderBy('effective_from')->get();
+        $scheduleOn = fn (CarbonInterface $date) => $this->capacityOn($records, $date, $employeeId);
+        $today = CarbonImmutable::today();
+
+        $days = [];
+        for ($date = $from; $date->lte($to); $date = $date->addDay()) {
+            $schedule = $scheduleOn($date);
+            $working = $schedule->daily_minutes > 0 && $schedule->isWorkingDay($date);
+            $days[$date->toDateString()] = [
+                'date' => $date->toDateString(),
+                'working' => $working,
+                'capacity_minutes' => $working ? $schedule->daily_minutes : 0,
+                'assigned_minutes' => 0.0,
+            ];
+        }
+
+        Task::query()->open()->where('tasks.assignee_id', $employeeId)
+            ->when($exceptTaskId, fn (Builder $q) => $q->where('tasks.id', '!=', $exceptTaskId))
+            ->whereNotNull('tasks.estimate_minutes')
+            ->where(fn (Builder $q) => $q->whereNotNull('tasks.start_date')->orWhereNotNull('tasks.due_date'))
+            ->get(['tasks.id', 'tasks.estimate_minutes', 'tasks.start_date', 'tasks.due_date'])
+            ->each(function (Task $task) use (&$days, $scheduleOn, $today) {
+                foreach ($this->allocate($task, $scheduleOn, $today) as $date => $minutes) {
+                    if (isset($days[$date])) {
+                        $days[$date]['assigned_minutes'] += $minutes;
+                    }
+                }
+            });
+
+        return $days;
+    }
+
+    /**
+     * The schedule that applies to a person on a date.
+     */
+    public function scheduleOn(int $employeeId, CarbonInterface $date): EmployeeCapacity
+    {
+        return $this->capacityOn(EmployeeCapacity::where('employee_id', $employeeId)->orderBy('effective_from')->get(), $date, $employeeId);
+    }
+
+    /**
      * The capacity that applies on a date: the latest record effective on or
      * before it, otherwise the organization default.
      *
