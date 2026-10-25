@@ -33,6 +33,7 @@ class DemoDataSeeder extends Seeder
             SharedViewDemoSeeder::class,
             ReportDemoSeeder::class,
             FollowUpDemoSeeder::class,
+            InsightDemoSeeder::class,
         ]);
     }
 }
