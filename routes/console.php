@@ -19,3 +19,6 @@ Schedule::command('tasks:send-due-reminders')->dailyAt('08:00')->withoutOverlapp
 // a meeting starts. Both commands are idempotent.
 Schedule::command('meetings:extend-series')->daily()->withoutOverlapping();
 Schedule::command('meetings:send-reminders')->everyFiveMinutes()->withoutOverlapping();
+
+// Scheduled report emails; each schedule's next run moves before it is sent.
+Schedule::command('reports:send-scheduled')->everyFifteenMinutes()->withoutOverlapping();

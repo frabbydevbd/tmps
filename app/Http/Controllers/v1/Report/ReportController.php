@@ -24,17 +24,11 @@ class ReportController extends Controller
     public function export(Request $request, string $report): StreamedResponse
     {
         $filters = $this->filters($request);
-        $lines = $this->service->csv($report, $filters);
+        $csv = $this->service->toCsv($this->service->csv($report, $filters));
         $name = "report-{$report}-".($filters['from'] ?? 'month').'-to-'.($filters['to'] ?? 'today').'.csv';
 
-        return response()->streamDownload(function () use ($lines) {
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF");
-            foreach ($lines as $line) {
-                // A leading = + - @ would make spreadsheets run the cell as a formula.
-                fputcsv($out, array_map(fn ($value) => is_string($value) && preg_match('/^[=+\-@\t\r]/', $value) ? "'{$value}" : $value, $line));
-            }
-            fclose($out);
+        return response()->streamDownload(function () use ($csv) {
+            echo $csv;
         }, $name, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 

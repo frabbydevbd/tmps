@@ -18,7 +18,13 @@ use Illuminate\Support\Facades\DB;
  */
 final class ReportService
 {
-    public const REPORTS = ['time', 'tasks', 'estimates'];
+    public const REPORTS = ['time', 'tasks', 'estimates', 'recurring', 'meetings', 'milestones'];
+
+    public function __construct(
+        private readonly RecurringTaskReport $recurringReport,
+        private readonly MeetingEffectivenessReport $meetingReport,
+        private readonly MilestoneDelayReport $milestoneReport,
+    ) {}
 
     /**
      * Time logged in the period, grouped.
@@ -209,6 +215,36 @@ final class ReportService
     }
 
     /**
+     * Completion and missed occurrences of repeating tasks, per series.
+     *
+     * @return array<string, mixed>
+     */
+    public function recurring(array $filters): array
+    {
+        return $this->recurringReport->build($filters, $this->period($filters));
+    }
+
+    /**
+     * Meeting quality and follow-through, per series or one-off meeting.
+     *
+     * @return array<string, mixed>
+     */
+    public function meetings(array $filters): array
+    {
+        return $this->meetingReport->build($filters, $this->period($filters));
+    }
+
+    /**
+     * Milestone delays against target dates and the first plan.
+     *
+     * @return array<string, mixed>
+     */
+    public function milestones(array $filters): array
+    {
+        return $this->milestoneReport->build($filters, $this->period($filters));
+    }
+
+    /**
      * Rows of a report as CSV lines, header first.
      *
      * @return array<int, array<int, string|int|null>>
@@ -218,6 +254,9 @@ final class ReportService
         $data = $this->{$report}($filters);
 
         return match ($report) {
+            'recurring' => $this->recurringReport->csv($data),
+            'meetings' => $this->meetingReport->csv($data),
+            'milestones' => $this->milestoneReport->csv($data),
             'time' => [
                 [ucfirst($data['filters']['group_by']), 'Hours', 'Billable hours', 'Entries', 'People'],
                 ...array_map(fn ($row) => [$row['label'], round($row['minutes'] / 60, 2), round($row['billable_minutes'] / 60, 2), $row['entries'], $row['people']], $data['rows']),
@@ -239,6 +278,26 @@ final class ReportService
                 ], $data['rows']),
             ],
         };
+    }
+
+    /**
+     * CSV text for spreadsheets: UTF-8 with a byte-order mark, and any cell
+     * starting with = + - @ prefixed so it is not run as a formula.
+     *
+     * @param  array<int, array<int, string|int|float|null>>  $lines
+     */
+    public function toCsv(array $lines): string
+    {
+        $out = fopen('php://temp', 'r+');
+        fwrite($out, "\xEF\xBB\xBF");
+        foreach ($lines as $line) {
+            fputcsv($out, array_map(fn ($value) => is_string($value) && preg_match('/^[=+\-@\t\r]/', $value) ? "'{$value}" : $value, $line));
+        }
+        rewind($out);
+        $csv = stream_get_contents($out);
+        fclose($out);
+
+        return $csv;
     }
 
     /**

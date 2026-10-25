@@ -26,6 +26,7 @@ use App\Http\Controllers\v1\Project\ProjectMilestoneController;
 use App\Http\Controllers\v1\Project\ProjectPortfolioController;
 use App\Http\Controllers\v1\Project\ProjectTemplateController;
 use App\Http\Controllers\v1\Report\ReportController;
+use App\Http\Controllers\v1\Report\ReportScheduleController;
 use App\Http\Controllers\v1\Setting\IntegrationSettingController;
 use App\Http\Controllers\v1\Task\TaskAttachmentController;
 use App\Http\Controllers\v1\Task\TaskChecklistController;
@@ -234,6 +235,9 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
     });
 
     Route::prefix('reports')->middleware('permission:report.access')->group(function () {
+        Route::apiResource('schedules', ReportScheduleController::class)->except('show')
+            ->parameters(['schedules' => 'schedule'])->names('report-schedule');
+        Route::post('schedules/{schedule}/send', [ReportScheduleController::class, 'send'])->name('report-schedule.send');
         Route::get('{report}', [ReportController::class, 'show'])->whereIn('report', ReportService::REPORTS)->name('report.show');
         Route::get('{report}/export', [ReportController::class, 'export'])->whereIn('report', ReportService::REPORTS)->name('report.export');
     });

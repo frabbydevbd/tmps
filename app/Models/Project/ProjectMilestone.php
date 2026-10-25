@@ -23,11 +23,35 @@ class ProjectMilestone extends Model
      */
     public ?array $taskStats = null;
 
+    /**
+     * The first target date becomes the baseline; each later move of a set
+     * target date counts as a reschedule.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (ProjectMilestone $milestone) {
+            $milestone->original_due_date ??= $milestone->due_date;
+        });
+
+        static::updating(function (ProjectMilestone $milestone) {
+            if (! $milestone->isDirty('due_date')) {
+                return;
+            }
+            if ($milestone->original_due_date === null) {
+                $milestone->original_due_date = $milestone->due_date;
+            } elseif ($milestone->getOriginal('due_date') !== null && $milestone->due_date !== null) {
+                $milestone->reschedule_count++;
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [
             'project_id' => 'integer',
             'due_date' => 'date',
+            'original_due_date' => 'date',
+            'reschedule_count' => 'integer',
             'completed_at' => 'datetime',
         ];
     }
