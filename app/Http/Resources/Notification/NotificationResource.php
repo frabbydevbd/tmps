@@ -23,6 +23,8 @@ class NotificationResource extends JsonResource
             'kind' => $data['kind'] ?? null,
             'is_accessible' => $accessible,
             'task' => isset($data['task']) ? ($accessible ? $data['task'] : ['id' => null, 'code' => null, 'title' => null]) : null,
+            'meeting' => isset($data['meeting']) ? ($accessible ? $data['meeting'] : ['id' => null, 'code' => null, 'title' => null]) : null,
+            'action_item' => isset($data['action_item']) && $accessible ? $data['action_item'] : null,
             'actor' => $data['actor'] ?? null,
             'details' => $accessible ? ($data['details'] ?? []) : [],
             'read_at' => $this->read_at,

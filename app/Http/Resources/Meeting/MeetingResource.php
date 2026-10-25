@@ -6,6 +6,7 @@ use App\Http\Resources\CreatedOrUpdatedByResource;
 use App\Models\Meeting\Meeting;
 use App\Models\Meeting\MeetingDecision;
 use App\Models\Meeting\MeetingRisk;
+use App\Models\Task\TaskStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -170,7 +171,24 @@ class MeetingResource extends JsonResource
                 'assignee_id' => $item->assignee_id,
                 'assignee' => $person($item->assignee),
                 'due_date' => $item->due_date?->toDateString(),
+                'effective_due_date' => $item->effectiveDueDate(),
                 'converted_at' => $item->converted_at,
+                'deferral_count' => $item->deferral_count,
+                'deferrals' => $item->relationLoaded('deferrals') ? $item->deferrals->map(fn ($deferral) => [
+                    'from_date' => $deferral->from_date?->toDateString(),
+                    'to_date' => $deferral->to_date->toDateString(),
+                    'reason' => $deferral->reason,
+                    'by' => $deferral->user?->name,
+                    'at' => $deferral->created_at,
+                ])->values() : [],
+                // The highest level sent for the current due date.
+                'escalation' => $item->relationLoaded('escalations') ? $item->escalations
+                    ->filter(fn ($row) => $row->due_date->toDateString() === $item->effectiveDueDate())
+                    ->sortByDesc('level')->map(fn ($row) => ['level' => $row->level, 'days_overdue' => $row->days_overdue, 'at' => $row->created_at])
+                    ->first() : null,
+                'can_defer' => ! $this->resource->isCancelled()
+                    && ! in_array($item->task?->status?->category, TaskStatus::CLOSED_CATEGORIES, true)
+                    && (($this->resource->abilities['manage'] ?? false) || ($employeeId && $item->assignee_id === $employeeId)),
                 'carried_from' => $item->relationLoaded('carriedFrom') && $item->carriedFrom?->meeting ? [
                     'meeting_id' => $item->carriedFrom->meeting->id,
                     'meeting_code' => $item->carriedFrom->meeting->code,

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\v1\Notification;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Notification\NotificationResource;
+use App\Notifications\Meeting\MeetingActionNotification;
 use App\Notifications\Task\TaskNotification;
 use App\Services\Notification\NotificationService;
 use Illuminate\Http\JsonResponse;
@@ -53,7 +54,7 @@ class NotificationController extends Controller
             'settings' => 'required|array',
             'settings.*' => 'boolean',
         ]);
-        $unknown = array_diff(array_keys($data['settings']), array_keys(TaskNotification::KINDS));
+        $unknown = array_diff(array_keys($data['settings']), [...array_keys(TaskNotification::KINDS), ...array_keys(MeetingActionNotification::KINDS)]);
         $request->validate(['settings' => [Rule::prohibitedIf($unknown !== [])]], ['settings.prohibited' => 'Unknown notification kind.']);
 
         return successResponse($this->service->updatePreferences($data['settings']), 'Notification settings saved.');

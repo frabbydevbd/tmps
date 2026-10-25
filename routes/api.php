@@ -8,6 +8,7 @@ use App\Http\Controllers\v1\Configaration\GenderController;
 use App\Http\Controllers\v1\Employee\Employee\EmployeeController;
 use App\Http\Controllers\v1\Meeting\MeetingActionItemController;
 use App\Http\Controllers\v1\Meeting\MeetingController;
+use App\Http\Controllers\v1\Meeting\MeetingFollowUpController;
 use App\Http\Controllers\v1\Meeting\MeetingMinutesController;
 use App\Http\Controllers\v1\Meeting\MeetingOutcomeController;
 use App\Http\Controllers\v1\Meeting\MeetingPreparationController;
@@ -319,6 +320,13 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
                 Route::delete('preparation-items/{preparationItem}', [MeetingPreparationController::class, 'destroyItem'])->name('meeting.prep.destroy');
                 Route::get('carry-forward', [MeetingPreparationController::class, 'carryForwardCandidates'])->name('meeting.carry-forward.index');
                 Route::post('carry-forward', [MeetingPreparationController::class, 'carryForward'])->name('meeting.carry-forward.store');
+            });
+
+            // Owners defer their own items and every participant answers feedback; the service checks who may.
+            Route::middleware('permission:meeting.access')->scopeBindings()->group(function () {
+                Route::post('action-items/{actionItem}/defer', [MeetingFollowUpController::class, 'defer'])->name('meeting.action-item.defer');
+                Route::get('feedback', [MeetingFollowUpController::class, 'feedback'])->name('meeting.feedback.show');
+                Route::put('feedback', [MeetingFollowUpController::class, 'saveFeedback'])->name('meeting.feedback.save');
             });
 
             Route::middleware('permission:meeting.edit')->scopeBindings()->group(function () {

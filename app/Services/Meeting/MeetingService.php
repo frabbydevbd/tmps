@@ -328,6 +328,8 @@ final class MeetingService
             'actionItems.task.status:id,name,color,category',
             'actionItems.carriedFrom.meeting:id,code,starts_at',
             'actionItems.carriedTo.meeting:id,code,starts_at',
+            'actionItems.deferrals.user:id,name',
+            'actionItems.escalations',
             'preparationItems.owner:id,name,code,image',
             'preparationItems.doneBy:id,name,image,email',
             'decisions.owner:id,name,code,image',

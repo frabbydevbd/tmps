@@ -2,8 +2,10 @@
 
 namespace App\Services\Notification;
 
+use App\Models\Meeting\Meeting;
 use App\Models\Task\Task;
 use App\Models\User;
+use App\Notifications\Meeting\MeetingActionNotification;
 use App\Notifications\Task\TaskNotification;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -23,9 +25,13 @@ final class NotificationService
 
         $taskIds = $notifications->getCollection()->pluck('data.task.id')->filter()->unique()->values()->all();
         $visible = $taskIds ? Task::accessible($user)->whereIn('tasks.id', $taskIds)->pluck('tasks.id')->all() : [];
-        $notifications->getCollection()->each(function (DatabaseNotification $notification) use ($visible) {
+        $meetingIds = $notifications->getCollection()->pluck('data.meeting.id')->filter()->unique()->values()->all();
+        $visibleMeetings = $meetingIds ? Meeting::accessible($user)->whereIn('meetings.id', $meetingIds)->pluck('meetings.id')->all() : [];
+        $notifications->getCollection()->each(function (DatabaseNotification $notification) use ($visible, $visibleMeetings) {
             $taskId = $notification->data['task']['id'] ?? null;
-            $notification->setAttribute('is_accessible', $taskId === null || in_array($taskId, $visible, true));
+            $meetingId = $notification->data['meeting']['id'] ?? null;
+            $notification->setAttribute('is_accessible', ($taskId === null || in_array($taskId, $visible, true))
+                && ($meetingId === null || in_array($meetingId, $visibleMeetings, true)));
         });
 
         return $notifications;
@@ -57,7 +63,7 @@ final class NotificationService
     {
         $off = $this->user()->notification_preferences['off'] ?? [];
 
-        return collect(TaskNotification::KINDS)
+        return collect([...TaskNotification::KINDS, ...MeetingActionNotification::KINDS])
             ->map(fn (string $label, string $kind) => ['kind' => $kind, 'label' => $label, 'enabled' => ! in_array($kind, $off, true)])
             ->values()
             ->all();

@@ -27,6 +27,7 @@ class MeetingActionItem extends Model
             'assignee_id' => 'integer',
             'task_id' => 'integer',
             'due_date' => 'date',
+            'deferral_count' => 'integer',
             'converted_at' => 'datetime',
             'carried_from_id' => 'integer',
         ];
@@ -64,6 +65,24 @@ class MeetingActionItem extends Model
     public function carriedTo(): HasMany
     {
         return $this->hasMany(self::class, 'carried_from_id');
+    }
+
+    public function deferrals(): HasMany
+    {
+        return $this->hasMany(MeetingActionItemDeferral::class, 'action_item_id')->orderBy('id');
+    }
+
+    public function escalations(): HasMany
+    {
+        return $this->hasMany(MeetingActionEscalation::class, 'action_item_id')->orderBy('id');
+    }
+
+    /**
+     * The date the work is due now: the task's once converted, else the item's own.
+     */
+    public function effectiveDueDate(): ?string
+    {
+        return ($this->task?->due_date ?? $this->due_date)?->toDateString();
     }
 
     public function isConverted(): bool

@@ -44,6 +44,8 @@ class ReportController extends Controller
             'project_id' => 'nullable|integer',
             'company_id' => 'nullable|integer',
             'employee_id' => 'nullable|integer',
+            'series_id' => 'nullable|integer',
+            'department_id' => 'nullable|integer',
             'is_billable' => 'nullable|boolean',
         ]);
     }

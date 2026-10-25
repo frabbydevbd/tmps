@@ -184,6 +184,11 @@ class Meeting extends Model
         return $this->hasOne(MeetingMinutes::class);
     }
 
+    public function feedback(): HasMany
+    {
+        return $this->hasMany(MeetingFeedback::class);
+    }
+
     public function decisions(): HasMany
     {
         return $this->hasMany(MeetingDecision::class)->orderBy('id');
