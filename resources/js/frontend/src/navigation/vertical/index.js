@@ -54,6 +54,12 @@ export default [
     permission: "workload",
   },
   {
+    title: "Risks",
+    icon: { icon: "tabler-alert-triangle" },
+    to: { name: "insights-risks" },
+    permission: "task",
+  },
+  {
     title: "Timesheet Approvals",
     icon: { icon: "tabler-clock-check" },
     to: { name: "time-tracking-approvals" },

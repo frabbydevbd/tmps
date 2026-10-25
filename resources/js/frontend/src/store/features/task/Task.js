@@ -13,6 +13,7 @@ const api = new ApiCrud({
   team_id: null,
   project_id: null,
   milestone_id: null,
+  assignee_id: null,
   unassigned: null,
   tree_roots: null,
   involvement: null,
@@ -46,6 +47,13 @@ export const TASK_GROUPINGS = [
   { value: "priority", title: "Priority" },
   { value: "assignee", title: "Assignee" },
   { value: "project", title: "Project" },
+];
+
+// Filters a saved view may keep (TaskSavedView::FILTER_KEYS). Others, such as
+// the dates a typed request like "due today" sets, stay out of saved views.
+const VIEW_FILTER_KEYS = [
+  "search_data", "involvement", "task_status_id", "priority", "tag", "project_id", "milestone_id", "company_id", "branch_id",
+  "department_id", "team_id", "unassigned", "blocked", "overdue", "archived", "sort_by", "sort_direction",
 ];
 
 // Search keys that are paging or layout plumbing rather than filters.
@@ -227,6 +235,10 @@ export const useTaskStore = defineStore("TaskStore", {
     savedViews: [],
     activeViewId: null,
     shareAudiences: [],
+    // A typed request turned into filters ("my overdue tasks"), and the keys it set.
+    interpretation: null,
+    interpretedKeys: [],
+    plainQuery: null,
     drawerTaskId: null,
     // Tree view: subtasks loaded per expanded parent id.
     children: {},
@@ -244,7 +256,7 @@ export const useTaskStore = defineStore("TaskStore", {
     isTreeView: (state) => {
       const narrowing = [
         "search_data", "task_status_id", "priority", "category", "overdue", "due_from", "due_to",
-        "completed_from", "tag", "blocked", "unassigned", "involvement", "branch_id", "department_id", "team_id",
+        "completed_from", "tag", "blocked", "unassigned", "involvement", "assignee_id", "branch_id", "department_id", "team_id",
         "group_by",
       ];
 
@@ -495,7 +507,9 @@ export const useTaskStore = defineStore("TaskStore", {
     },
 
     viewPayload(name) {
-      const { project_id: projectId, ...filters } = this.filterParams;
+      const { project_id: projectId, ...filters } = Object.fromEntries(
+        Object.entries(this.filterParams).filter(([key, value]) => VIEW_FILTER_KEYS.includes(key) && !(key === "priority" && Array.isArray(value))),
+      );
 
       return {
         name,
@@ -554,8 +568,39 @@ export const useTaskStore = defineStore("TaskStore", {
       await this.fetchSavedViews();
     },
 
+    // Typed requests ---------------------------------------------------------
+    /** Use the filters a typed request was understood as; words left over stay a text search. */
+    applyInterpretation(result) {
+      this.clearInterpretation();
+      const { search_data: keyword, priority, ...filters } = result.filters;
+      // A single priority keeps the Priority facet readable.
+      const priorityValue = Array.isArray(priority) && priority.length === 1 ? priority[0] : priority;
+      Object.assign(this.search, filters, priority ? { priority: priorityValue } : {}, { search_data: keyword ?? "", page: 1 });
+      this.interpretedKeys = [...Object.keys(filters), ...(priority ? ["priority"] : [])];
+      this.interpretation = result;
+      this.plainQuery = null;
+    },
+
+    clearInterpretation() {
+      this.interpretedKeys.forEach((key) => {
+        this.search[key] = null;
+      });
+      this.interpretedKeys = [];
+      this.interpretation = null;
+    },
+
+    /** Search the typed words literally instead of as filters. */
+    searchAsPlainText() {
+      const query = this.interpretation?.query ?? "";
+      this.clearInterpretation();
+      this.plainQuery = query;
+      this.search.search_data = query;
+    },
+
     /** Replace the current filters, layout and grouping with a saved view's. */
     applyView(view) {
+      this.interpretation = null;
+      this.interpretedKeys = [];
       Object.keys(this.search).forEach((key) => {
         if (!["page", "paginate"].includes(key)) this.search[key] = null;
       });

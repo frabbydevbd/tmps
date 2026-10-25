@@ -3,6 +3,7 @@ import { usePermissionStore } from "@/store/Permission.js";
 import { TASK_PRIORITIES, priorityColor, useTaskStore } from "@/store/features/task/Task.js";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
+import ScheduleSuggestionDialog from "@/views/pages/task/task/ScheduleSuggestionDialog.vue";
 import { avatarColor, dueHint, effortSummary, formatDate, formatEstimate, formatPoints, initials } from "@/views/pages/task/task/taskDisplay.js";
 
 const props = defineProps({
@@ -20,6 +21,8 @@ const people = computed(() => [props.task.assignee, props.task.reviewer, ...(pro
 const SOURCE_LABELS = { assignee: "Assignee", member: "Supporting member", creator: "Creator", manual: "Filed under" };
 
 const save = (changes) => taskStore.patchTask(props.task, changes).catch(() => {});
+const isSuggestOpen = ref(false);
+const canSuggest = computed(() => props.editable && !["done", "cancelled"].includes(props.task.status?.category));
 
 const saveEstimate = (hours, resolve, reject) => {
   const minutes = hours === null ? null : Math.round(Number(hours) * 60);
@@ -264,6 +267,10 @@ watch(
         />
         <span v-else>{{ formatDate(props.task.due_date) }}</span>
         <div v-if="due" class="text-caption" :class="`text-${due.color}`">{{ due.text }}</div>
+        <button v-if="canSuggest" type="button" class="suggest-link" @click="isSuggestOpen = true">
+          <VIcon icon="tabler-calendar-search" size="14" /> Suggest dates
+        </button>
+        <ScheduleSuggestionDialog v-model="isSuggestOpen" :task="props.task" />
       </div>
 
       <div class="details__label">Estimate</div>
@@ -437,5 +444,13 @@ watch(
 
 .effort-bar.is-over > span {
   background: rgb(var(--v-theme-error));
+}
+.suggest-link {
+  display: inline-flex;
+  align-items: center;
+  color: rgb(var(--v-theme-primary));
+  font-size: 12px;
+  gap: 4px;
+  margin-block-start: 4px;
 }
 </style>

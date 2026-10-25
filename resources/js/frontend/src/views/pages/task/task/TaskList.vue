@@ -18,7 +18,9 @@ import TaskForm from "@/views/pages/task/task/TaskForm.vue";
 import EmployeePicker from "@/views/pages/task/task/EmployeePicker.vue";
 import TaskQuickCreate from "@/views/pages/task/task/TaskQuickCreate.vue";
 import TaskRow from "@/views/pages/task/task/TaskRow.vue";
+import TaskInterpretationBar from "@/views/pages/task/task/TaskInterpretationBar.vue";
 import TaskSavedViewsMenu from "@/views/pages/task/task/TaskSavedViewsMenu.vue";
+import TaskSmartSearch from "@/views/pages/task/task/TaskSmartSearch.vue";
 import TaskTable from "@/views/pages/task/task/TaskTable.vue";
 import TaskTimeline from "@/views/pages/task/task/TaskTimeline.vue";
 import TemplatePickerDialog from "@/views/pages/task/task/TemplatePickerDialog.vue";
@@ -178,7 +180,11 @@ const hasFilters = computed(
       search.company_id ||
       search.task_status_id ||
       search.priority ||
-      search.archived
+      search.archived ||
+      search.assignee_id ||
+      search.overdue ||
+      search.due_from ||
+      search.category
     ),
 );
 
@@ -201,6 +207,7 @@ const emptyState = computed(() => {
 });
 
 const clearFilters = () => {
+  taskStore.clearInterpretation();
   Object.assign(search, {
     search_data: "",
     tag: null,
@@ -302,6 +309,7 @@ watch(
   () => [
     search.search_data,
     search.company_id,
+    search.assignee_id,
     search.involvement,
     search.task_status_id,
     search.priority,
@@ -438,14 +446,7 @@ onBeforeUnmount(() => {
       <VCardText class="filter-bar">
         <div class="d-flex align-center gap-2" :class="smAndDown ? 'flex-nowrap' : 'flex-wrap'">
           <TaskSavedViewsMenu v-if="!smAndDown" :compact="isNarrow" />
-          <AppTextField
-            v-model="search.search_data"
-            class="filter-search"
-            density="compact"
-            clearable
-            prepend-inner-icon="tabler-search"
-            :placeholder="smAndDown ? 'Search' : 'Search tasks'"
-          />
+          <TaskSmartSearch :placeholder="smAndDown ? 'Search' : 'Search, or try “my overdue tasks”'" />
           <template v-if="!smAndDown">
           <FacetMenu v-model="involvementFilter" label="Show" all-label="All tasks" :items="involvementItems" />
           <FacetMenu v-model="search.task_status_id" label="Status" all-label="Any" :items="statusFacetItems" />
@@ -591,6 +592,7 @@ onBeforeUnmount(() => {
 
           <VBtn v-if="hasFilters" variant="text" size="small" color="error" @click="clearFilters">Reset</VBtn>
         </div>
+        <TaskInterpretationBar />
       </VCardText>
     </VCard>
 

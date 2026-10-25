@@ -2,6 +2,7 @@
 import { useProjectStore } from "@/store/features/project/Project.js";
 import AvatarStack from "@/views/pages/project/project/AvatarStack.vue";
 import ProjectDependencies from "@/views/pages/project/project/ProjectDependencies.vue";
+import ProjectSummaryCard from "@/views/pages/project/project/ProjectSummaryCard.vue";
 import { daysUntil, describeChanges, eventOf, isClosedProject, projectHealth, shortDate } from "@/views/pages/project/project/projectDisplay.js";
 import InlineEditText from "@/views/pages/task/task/InlineEditText.vue";
 import { avatarColor, formatDateTime, initials, timeAgo } from "@/views/pages/task/task/taskDisplay.js";
@@ -104,6 +105,8 @@ const saveDescription = (value, resolve, reject) =>
 
     <div class="overview-columns">
       <div class="d-flex flex-column gap-3 min-w-0">
+        <ProjectSummaryCard :project-id="props.project.id" />
+
         <VCard>
           <VCardText>
             <div class="d-flex align-center gap-2 mb-3">

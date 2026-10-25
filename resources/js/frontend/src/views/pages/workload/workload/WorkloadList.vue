@@ -10,6 +10,7 @@ import {
   workloadStatus,
 } from "@/store/features/workload/Workload.js";
 import CapacityDialog from "@/views/pages/workload/workload/CapacityDialog.vue";
+import WorkloadSuggestions from "@/views/pages/workload/workload/WorkloadSuggestions.vue";
 import { avatarColor, initials } from "@/views/pages/task/task/taskDisplay.js";
 import { useDisplay } from "vuetify";
 
@@ -280,6 +281,13 @@ onMounted(() => {
         </div>
       </VCardText>
     </VCard>
+
+    <WorkloadSuggestions
+      :from="workload?.window?.from"
+      :to="workload?.window?.to"
+      :department-id="search.department_id"
+      :team-id="search.team_id"
+    />
 
     <VCard v-if="workloadStore.isLoading && !workload?.data">
       <VSkeletonLoader type="table-row@5" />
