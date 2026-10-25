@@ -32,6 +32,7 @@ class DemoDataSeeder extends Seeder
             TimesheetDemoSeeder::class,
             SharedViewDemoSeeder::class,
             ReportDemoSeeder::class,
+            FollowUpDemoSeeder::class,
         ]);
     }
 }
