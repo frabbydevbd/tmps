@@ -39,6 +39,10 @@ class SyncMeetingConference implements ShouldQueue
         }
 
         $isCancelled = $meeting->status === Meeting::STATUS_CANCELLED;
+        // A request is not confirmed yet, so it has no call to create.
+        if ($meeting->isRequested() && ! $meeting->conference_external_id) {
+            return;
+        }
         // Past meetings keep the call they had, for the record.
         if (! $isCancelled && $meeting->ends_at->isPast()) {
             return;

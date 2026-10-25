@@ -6,6 +6,7 @@ use App\Models\Meeting\Meeting;
 use App\Models\Task\Task;
 use App\Models\User;
 use App\Notifications\Meeting\MeetingActionNotification;
+use App\Notifications\Meeting\MeetingRequestNotification;
 use App\Notifications\Task\TaskNotification;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -63,7 +64,7 @@ final class NotificationService
     {
         $off = $this->user()->notification_preferences['off'] ?? [];
 
-        return collect([...TaskNotification::KINDS, ...MeetingActionNotification::KINDS])
+        return collect([...TaskNotification::KINDS, ...MeetingActionNotification::KINDS, ...MeetingRequestNotification::KINDS])
             ->map(fn (string $label, string $kind) => ['kind' => $kind, 'label' => $label, 'enabled' => ! in_array($kind, $off, true)])
             ->values()
             ->all();

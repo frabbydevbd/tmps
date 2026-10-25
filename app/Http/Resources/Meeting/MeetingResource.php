@@ -7,6 +7,8 @@ use App\Models\Meeting\Meeting;
 use App\Models\Meeting\MeetingDecision;
 use App\Models\Meeting\MeetingRisk;
 use App\Models\Task\TaskStatus;
+use App\Models\User;
+use App\Services\Meeting\MeetingRequestService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -81,6 +83,15 @@ class MeetingResource extends JsonResource
             ),
             'visibility' => ['value' => $this->visibility, 'label' => Meeting::VISIBILITIES[$this->visibility] ?? $this->visibility],
             'status' => $this->status,
+            'request' => $this->when($this->confirmation !== null, fn () => [
+                'mode' => $this->confirmation,
+                'requested_at' => $this->requested_at,
+                'confirmed_at' => $this->confirmed_at,
+                'confirmed_by' => $this->confirmed_by ? User::whereKey($this->confirmed_by)->value('name') : null,
+                ...($this->resource->isRequested() && $this->resource->relationLoaded('participants')
+                    ? app(MeetingRequestService::class)->summary($this->resource)
+                    : []),
+            ]),
             'cancelled_at' => $this->cancelled_at,
             'cancel_reason' => $this->cancel_reason,
             'series_id' => $this->series_id,

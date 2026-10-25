@@ -13,6 +13,7 @@ use App\Http\Controllers\v1\Meeting\MeetingFollowUpController;
 use App\Http\Controllers\v1\Meeting\MeetingMinutesController;
 use App\Http\Controllers\v1\Meeting\MeetingOutcomeController;
 use App\Http\Controllers\v1\Meeting\MeetingPreparationController;
+use App\Http\Controllers\v1\Meeting\MeetingRequestController;
 use App\Http\Controllers\v1\MyWork\MyWorkController;
 use App\Http\Controllers\v1\Notification\NotificationController;
 use App\Http\Controllers\v1\Organization\BranchController;
@@ -290,6 +291,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
 
     Route::prefix('meeting')->group(function () {
         Route::get('summary', [MeetingController::class, 'summary'])->middleware('permission:meeting.access')->name('meeting.summary');
+        Route::get('requests', [MeetingRequestController::class, 'index'])->middleware('permission:meeting.access')->name('meeting.requests');
         Route::get('decisions', [MeetingOutcomeController::class, 'decisionLog'])->middleware('permission:meeting.access')->name('meeting.decision.log');
         Route::post('conflicts', [MeetingController::class, 'conflicts'])->middleware('permission:meeting.access')->name('meeting.conflicts');
         Route::post('availability', [MeetingController::class, 'availability'])->middleware('permission:meeting.access')->name('meeting.availability');
@@ -300,6 +302,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::prefix('meeting/{meeting}')->group(function () {
             Route::post('cancel', [MeetingController::class, 'cancel'])->middleware('permission:meeting.destroy')->name('meeting.cancel');
             Route::post('rsvp', [MeetingController::class, 'rsvp'])->middleware('permission:meeting.access')->name('meeting.rsvp');
+            Route::post('confirm', [MeetingRequestController::class, 'confirm'])->middleware('permission:meeting.edit')->name('meeting.confirm');
             Route::post('conference/sync', [MeetingController::class, 'syncConference'])->middleware('permission:meeting.edit')->name('meeting.conference.sync');
             Route::post('calendar/sync', [MeetingController::class, 'syncCalendar'])->middleware('permission:meeting.edit')->name('meeting.calendar.sync');
             Route::post('attendance', [MeetingController::class, 'attendance'])->middleware('permission:meeting.edit')->name('meeting.attendance');

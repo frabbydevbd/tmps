@@ -52,6 +52,8 @@ class MeetingRequest extends FormRequest
             ...self::scheduleRules($isUpdate),
             'scope' => ['sometimes', 'string', Rule::in([MeetingService::SCOPE_THIS, MeetingService::SCOPE_FOLLOWING, MeetingService::SCOPE_ALL])],
             'reason' => 'nullable|string|max:1000',
+            // Ask people first; calendars and the call are set up once it is confirmed.
+            'request' => [$isUpdate ? 'prohibited' : 'sometimes', 'boolean'],
             'lock_version' => [Rule::requiredIf($isUpdate), 'integer', 'min:0'],
         ];
     }

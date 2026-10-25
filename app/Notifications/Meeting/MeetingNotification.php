@@ -26,6 +26,16 @@ class MeetingNotification extends Notification implements ShouldQueue
     public const REMINDER = 'reminder';
 
     /**
+     * Asked to a meeting that is set up only once confirmed.
+     */
+    public const REQUESTED = 'requested';
+
+    /**
+     * A request was confirmed: it is now on the calendar.
+     */
+    public const CONFIRMED = 'confirmed';
+
+    /**
      * @var array{id: int, code: ?string, title: string, starts_at: string, ends_at: string, timezone: string, location: ?string, online_url: ?string}
      */
     public array $meeting;
@@ -62,6 +72,8 @@ class MeetingNotification extends Notification implements ShouldQueue
         $mail = (new MailMessage)
             ->subject(match ($this->kind) {
                 self::INVITED => "Invitation: {$title}",
+                self::REQUESTED => "Meeting request: {$title}",
+                self::CONFIRMED => "Confirmed: {$title}",
                 self::UPDATED => "Updated: {$title}",
                 self::CANCELLED => "Cancelled: {$title}",
                 default => "Starting soon: {$title}",
@@ -69,6 +81,8 @@ class MeetingNotification extends Notification implements ShouldQueue
             ->greeting('Hi '.$notifiable->name.',')
             ->line(match ($this->kind) {
                 self::INVITED => $this->isSeries ? 'You are invited to a recurring meeting. The first one is:' : 'You are invited to a meeting:',
+                self::REQUESTED => ($this->isSeries ? 'You are asked to a recurring meeting, starting with:' : 'You are asked to a meeting:').' open it to accept or decline. It is added to calendars once it is confirmed.',
+                self::CONFIRMED => $this->isSeries ? 'This recurring meeting is confirmed and on your calendar, starting with:' : 'This meeting is confirmed and on your calendar:',
                 self::UPDATED => 'A meeting you are invited to has changed:',
                 self::CANCELLED => $this->isSeries ? 'These meetings have been cancelled, starting with:' : 'This meeting has been cancelled:',
                 default => 'Your meeting starts soon:',

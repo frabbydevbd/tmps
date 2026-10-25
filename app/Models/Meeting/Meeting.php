@@ -47,6 +47,21 @@ class Meeting extends Model
 
     public const STATUS_SCHEDULED = 'scheduled';
 
+    /**
+     * Waiting for people to accept; no calendar event or video call yet.
+     */
+    public const STATUS_REQUESTED = 'requested';
+
+    /**
+     * Confirms itself when the only other person accepts.
+     */
+    public const CONFIRM_AUTO = 'auto';
+
+    /**
+     * The organizer confirms once people have answered.
+     */
+    public const CONFIRM_ORGANIZER = 'organizer';
+
     public const STATUS_CANCELLED = 'cancelled';
 
     /**
@@ -114,6 +129,10 @@ class Meeting extends Model
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'requested_at' => 'datetime',
+            'confirmed_at' => 'datetime',
+            'request_answered_at' => 'datetime',
+            'request_reminded_at' => 'datetime',
             'reminder_sent_at' => 'datetime',
             'conference_host_url' => 'encrypted',
             'conference_passcode' => 'encrypted',
@@ -214,6 +233,11 @@ class Meeting extends Model
         return $this->hasMany(MeetingActivity::class);
     }
 
+    public function isRequested(): bool
+    {
+        return $this->status === self::STATUS_REQUESTED;
+    }
+
     public function isCancelled(): bool
     {
         return $this->status === self::STATUS_CANCELLED;
@@ -225,7 +249,7 @@ class Meeting extends Model
      */
     public function needsCalendarEvent(): bool
     {
-        return ! $this->isCancelled() && $this->conference_provider !== 'google_meet';
+        return ! $this->isCancelled() && ! $this->isRequested() && $this->conference_provider !== 'google_meet';
     }
 
     public function hasStarted(): bool
