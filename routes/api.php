@@ -168,6 +168,7 @@ Route::middleware(['auth:api', 'admin'])->group(function () {
         Route::get('task-template/{taskTemplate}/draft', [TaskTemplateController::class, 'draft'])->middleware('permission:task.create')->name('task-template.draft');
 
         Route::get('summary', [TaskController::class, 'summary'])->middleware('permission:task.access')->name('task.summary');
+        Route::get('saved-view/audiences', [TaskSavedViewController::class, 'audiences'])->middleware('permission:task.access')->name('task-saved-view.audiences');
         Route::apiResource('saved-view', TaskSavedViewController::class)->only(['index', 'store', 'update', 'destroy'])
             ->parameters(['saved-view' => 'savedView'])->middleware('permission:task.access')->names('task-saved-view');
         Route::get('board', [TaskController::class, 'board'])->middleware('permission:task.access')->name('task.board');

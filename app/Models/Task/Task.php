@@ -52,7 +52,7 @@ class Task extends Model
 
     public const MAX_STORY_POINTS = 100;
 
-    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'story_points', 'start_date', 'due_date', 'created_at', 'updated_at'];
+    public const SORTABLE_COLUMNS = ['code', 'title', 'priority', 'story_points', 'estimate_minutes', 'start_date', 'due_date', 'completed_at', 'created_at', 'updated_at'];
 
     /**
      * List groupings and the column each one groups by.

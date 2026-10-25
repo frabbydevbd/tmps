@@ -1393,6 +1393,7 @@ final class TaskService
             'company:id,name',
             'status:id,name,category,color',
             'assignee:id,name,code,image',
+            'reviewer:id,name,code,image',
             'tags:id,name,color',
             'parent' => fn ($query) => $query->accessible()->select('id', 'code', 'title'),
             'project:id,code,name',

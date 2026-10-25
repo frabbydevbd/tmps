@@ -52,6 +52,10 @@ class TaskSavedViewRequest extends FormRequest
             'filters.unassigned' => 'nullable|boolean',
             'filters.blocked' => 'nullable|boolean',
             'filters.overdue' => 'nullable|boolean',
+            'columns' => ['nullable', 'array', 'max:'.count(TaskSavedView::TABLE_COLUMNS)],
+            'columns.*' => ['string', Rule::in(TaskSavedView::TABLE_COLUMNS)],
+            'audience' => ['sometimes', 'nullable', Rule::in(TaskSavedView::AUDIENCES)],
+            'audience_id' => ['nullable', 'required_with:audience', 'integer'],
         ];
     }
 }

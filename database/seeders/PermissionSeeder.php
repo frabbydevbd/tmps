@@ -305,6 +305,12 @@ class PermissionSeeder extends Seeder
             'slug' => 'task.destroy',
         ]);
 
+        Permission::updateOrCreate([
+            'permission_group_id' => $taskManage->id,
+            'name' => 'Share Task Views',
+            'slug' => 'task-view.share',
+        ]);
+
         $projectManage = PermissionGroup::updateOrCreate([
             'name' => 'Project Management',
         ]);
