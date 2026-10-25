@@ -31,6 +31,7 @@ class DemoDataSeeder extends Seeder
             PortfolioDemoSeeder::class,
             TimesheetDemoSeeder::class,
             SharedViewDemoSeeder::class,
+            ReportDemoSeeder::class,
         ]);
     }
 }
