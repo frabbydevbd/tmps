@@ -29,6 +29,10 @@ const describe = (item) => {
       return "Due tomorrow:";
     case "overdue":
       return `Overdue since ${formatDate(details.due_date)}:`;
+    case "action_overdue":
+      return `Your action item is ${details.days_overdue} day${details.days_overdue === 1 ? "" : "s"} overdue:`;
+    case "action_escalated":
+      return `${details.owner ?? "An"}'s action item is ${details.days_overdue} days overdue:`;
     default:
       return "updated";
   }
@@ -44,13 +48,22 @@ const ICONS = {
   status_changed: ["tabler-arrows-exchange", "secondary"],
   due_soon: ["tabler-calendar-due", "warning"],
   overdue: ["tabler-alarm", "error"],
+  action_overdue: ["tabler-alarm", "error"],
+  action_escalated: ["tabler-alert-triangle", "error"],
 };
 const iconOf = (item) => ICONS[item.kind] ?? ["tabler-bell", "secondary"];
 const isSystem = (item) => !item.actor;
 
 const open = async (item) => {
   await store.markRead(item);
-  if (!item.is_accessible || !item.task?.id) return;
+  if (!item.is_accessible) return;
+  if (item.meeting?.id) {
+    isOpen.value = false;
+    router.push({ name: "meeting-meeting-id", params: { id: item.meeting.id } });
+
+    return;
+  }
+  if (!item.task?.id) return;
   isOpen.value = false;
   router.push({ name: "task-task-id", params: { id: item.task.id } });
 };
@@ -132,17 +145,20 @@ onBeforeUnmount(() => store.stopPolling());
             </span>
           </div>
 
-          <div class="min-w-0 flex-grow-1 text-start">
+          <div class="notification-body min-w-0 flex-grow-1 text-start">
             <template v-if="item.is_accessible">
               <div class="text-body-2 notification-text">
                 <span v-if="item.actor" class="font-weight-medium text-high-emphasis">{{ item.actor.name }}</span>
                 {{ describe(item) }}
-                <span class="font-mono task-code">{{ item.task?.code }}</span>
+                <span class="font-mono task-code">{{ item.task?.code ?? item.meeting?.code }}</span>
               </div>
-              <div class="text-body-2 text-medium-emphasis text-truncate">{{ item.task?.title }}</div>
+              <div class="text-body-2 text-medium-emphasis text-truncate">{{ item.action_item?.title ?? item.task?.title }}</div>
+              <div v-if="item.meeting" class="text-caption text-medium-emphasis text-truncate">
+                From {{ item.meeting.title }}<template v-if="item.details?.deferrals"> · deferred {{ item.details.deferrals }}×</template>
+              </div>
               <div v-if="item.details?.reason" class="text-caption text-medium-emphasis text-truncate">“{{ item.details.reason }}”</div>
             </template>
-            <div v-else class="text-body-2 text-disabled">A task you can no longer open</div>
+            <div v-else class="text-body-2 text-disabled">{{ item.meeting ? "A meeting you can no longer open" : "A task you can no longer open" }}</div>
             <div class="text-caption text-disabled">
               {{ timeAgo(item.created_at) }}
               <VTooltip activator="parent">{{ formatDateTime(item.created_at) }}</VTooltip>
@@ -225,6 +241,11 @@ onBeforeUnmount(() => store.stopPolling());
 
 .notification-text {
   line-height: 1.35;
+}
+
+/* Long titles and reasons are cut with an ellipsis instead of widening the panel. */
+.notification-body {
+  overflow: hidden;
 }
 
 .task-code {

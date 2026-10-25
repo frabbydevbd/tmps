@@ -43,7 +43,7 @@ const report = computed({
   set: (value) => router.replace({ query: { ...route.query, report: value === "time" ? undefined : value } }),
 });
 const today = toDateString(new Date());
-const filters = reactive({ period: "this_month", from: null, to: null, project_id: null, group_by: "employee", is_billable: null });
+const filters = reactive({ period: "this_month", from: null, to: null, project_id: null, group_by: "employee", is_billable: null, department_id: null, series_id: null });
 const range = computed(() =>
   filters.period === "custom" && filters.from && filters.to
     ? { from: filters.from, to: filters.to }
@@ -51,18 +51,22 @@ const range = computed(() =>
 );
 
 const projects = ref([]);
+const departments = ref([]);
 onMounted(async () => {
-  try {
-    projects.value = (await $api("/project/active/projects")).data ?? [];
-  } catch {
-    projects.value = [];
-  }
+  const [projectList, departmentList] = await Promise.allSettled([$api("/project/active/projects"), $api("/organization/active/departments")]);
+  projects.value = projectList.value?.data ?? [];
+  departments.value = departmentList.value?.data ?? [];
+});
+// A series history belongs to the meeting report only.
+watch(report, () => {
+  filters.series_id = null;
 });
 
 const query = computed(() => ({
   ...range.value,
   project_id: filters.project_id ?? undefined,
   ...(report.value === "time" ? { group_by: filters.group_by, is_billable: filters.is_billable ?? undefined } : {}),
+  ...(report.value === "meetings" ? { department_id: filters.department_id ?? undefined, series_id: filters.series_id ?? undefined } : {}),
 }));
 
 const data = ref(null);
@@ -151,6 +155,7 @@ const startCustom = (value) => {
             <FacetMenu v-model="filters.group_by" label="Group by" :items="GROUPS" :clearable="false" />
             <FacetMenu v-model="filters.is_billable" label="Billing" all-label="All time" :items="BILLABLE" />
           </template>
+          <FacetMenu v-if="report === 'meetings'" v-model="filters.department_id" label="Owners in" all-label="Any department" :items="departments" item-title="name" item-value="id" />
           <VSpacer />
           <VProgressCircular v-if="isLoading" indeterminate size="18" width="2" color="primary" />
         </div>
@@ -163,7 +168,7 @@ const startCustom = (value) => {
       <ReportTasks v-else-if="report === 'tasks'" :data="data" />
       <ReportEstimates v-else-if="report === 'estimates'" :data="data" />
       <ReportRecurring v-else-if="report === 'recurring'" :data="data" />
-      <ReportMeetings v-else-if="report === 'meetings'" :data="data" />
+      <ReportMeetings v-else-if="report === 'meetings'" :data="data" @series="filters.series_id = $event" />
       <ReportMilestones v-else :data="data" />
 
       <VCard class="mt-3" variant="outlined">

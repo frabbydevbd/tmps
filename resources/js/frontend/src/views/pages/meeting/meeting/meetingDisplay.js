@@ -175,6 +175,7 @@ const EVENTS = {
   action_added: { label: "added an action item", icon: "tabler-checkbox", color: "primary" },
   action_removed: { label: "removed an action item", icon: "tabler-trash", color: "secondary" },
   action_converted: { label: "turned an action item into a task", icon: "tabler-arrow-right-circle", color: "success" },
+  action_deferred: { label: "deferred an action item", icon: "tabler-calendar-time", color: "warning" },
   action_carried: { label: "carried an action item forward", icon: "tabler-arrow-forward-up", color: "warning" },
   prep_item_added: { label: "added a preparation step", icon: "tabler-list-check", color: "primary" },
   prep_item_done: { label: "finished a preparation step", icon: "tabler-checkbox", color: "success" },

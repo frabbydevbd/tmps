@@ -1,7 +1,10 @@
 <script setup>
 import { usePermissionStore } from "@/store/Permission.js";
 import { useMeetingStore } from "@/store/features/meeting/Meeting.js";
+import { toDateString } from "@/store/features/workload/Workload.js";
+import ActionItemDeferDialog from "@/views/pages/meeting/meeting/ActionItemDeferDialog.vue";
 import ActionItemTaskDialog from "@/views/pages/meeting/meeting/ActionItemTaskDialog.vue";
+import MeetingFeedbackCard from "@/views/pages/meeting/meeting/MeetingFeedbackCard.vue";
 import MeetingAgendaHistory from "@/views/pages/meeting/meeting/MeetingAgendaHistory.vue";
 import MeetingCarryForwardDialog from "@/views/pages/meeting/meeting/MeetingCarryForwardDialog.vue";
 import MeetingMinutes from "@/views/pages/meeting/meeting/MeetingMinutes.vue";
@@ -151,6 +154,10 @@ const canConvert = computed(() => canManage.value && !!meeting.value?.abilities?
 
 // "Make task" opens the dialog for one item; converting all passes no item.
 const taskDialog = reactive({ open: false, item: null });
+const deferDialog = reactive({ open: false, item: null });
+const openDeferDialog = (item) => Object.assign(deferDialog, { open: true, item });
+const ESCALATION_TEXT = { 1: "Owner reminded", 2: "Escalated to managers" };
+const isItemOverdue = (item) => item.effective_due_date && item.effective_due_date < toDateString(new Date()) && !["done", "cancelled"].includes(item.task?.status?.category);
 const openTaskDialog = (item = null) => Object.assign(taskDialog, { open: true, item });
 
 // Why the add row is missing, so the card never looks broken.
@@ -473,7 +480,10 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
               <div class="flex-grow-1 min-w-0">
                 <div class="text-body-1 text-high-emphasis">{{ item.title }}</div>
                 <div class="text-caption text-medium-emphasis">
-                  {{ item.assignee?.name ?? "No owner" }}<template v-if="item.due_date"> · due {{ formatDate(item.due_date) }}</template>
+                  {{ item.assignee?.name ?? "No owner" }}<template v-if="item.effective_due_date">
+                    · <span :class="isItemOverdue(item) && 'text-error'">due {{ formatDate(item.effective_due_date) }}</span>
+                  </template>
+                  <template v-if="item.due_date && item.effective_due_date !== item.due_date"> (agreed {{ formatDate(item.due_date) }})</template>
                   <RouterLink v-if="item.carried_from" :to="{ name: 'meeting-meeting-id', params: { id: item.carried_from.meeting_id } }" class="text-warning">
                     · carried from {{ item.carried_from.meeting_code }}
                   </RouterLink>
@@ -481,7 +491,26 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
                     <RouterLink :to="{ name: 'meeting-meeting-id', params: { id: copy.meeting_id } }"> · carried to {{ copy.meeting_code }}</RouterLink>
                   </template>
                 </div>
+                <div v-if="item.deferral_count || item.escalation" class="d-flex flex-wrap gap-1 mt-1">
+                  <VChip v-if="item.deferral_count" size="x-small" color="warning" variant="tonal" prepend-icon="tabler-calendar-time">
+                    Deferred {{ item.deferral_count }}×
+                    <VTooltip activator="parent" max-width="340">
+                      <div v-for="(deferral, index) in item.deferrals" :key="index" class="py-1">
+                        {{ deferral.from_date ? formatDate(deferral.from_date) : "No date" }} → {{ formatDate(deferral.to_date) }}: “{{ deferral.reason }}”
+                        <span class="text-disabled">— {{ deferral.by ?? "someone" }}, {{ timeAgo(deferral.at) }}</span>
+                      </div>
+                    </VTooltip>
+                  </VChip>
+                  <VChip v-if="item.escalation" size="x-small" color="error" variant="tonal" prepend-icon="tabler-alarm">
+                    {{ ESCALATION_TEXT[item.escalation.level] ?? "Escalated" }}
+                    <VTooltip activator="parent">{{ item.escalation.days_overdue }} days overdue · {{ formatDateTime(item.escalation.at) }}</VTooltip>
+                  </VChip>
+                </div>
               </div>
+              <IconBtn v-if="item.can_defer && (item.effective_due_date || !item.task)" size="small" :aria-label="`Defer ${item.title}`" @click="openDeferDialog(item)">
+                <VIcon icon="tabler-calendar-time" size="18" />
+                <VTooltip activator="parent">Defer with a reason</VTooltip>
+              </IconBtn>
               <template v-if="item.task">
                 <VChip
                   v-if="item.task.can_view"
@@ -537,6 +566,7 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
           </VCard>
 
           <ActionItemTaskDialog v-model="taskDialog.open" :meeting="meeting" :item="taskDialog.item" />
+          <ActionItemDeferDialog v-model="deferDialog.open" :meeting="meeting" :item="deferDialog.item" />
           <MeetingAgendaHistory v-model="isHistoryOpen" :meeting="meeting" :can-manage="canManage" />
           <MeetingCarryForwardDialog v-model="isCarryOpen" :meeting="meeting" />
         </div>
@@ -544,6 +574,9 @@ const attendedCount = computed(() => (meeting.value?.participants ?? []).filter(
         <div class="d-flex flex-column gap-3 min-w-0">
           <!-- Preparation matters before the meeting; afterwards only its record is shown. -->
           <MeetingPreparation v-if="!isCancelled && (!past || meeting.preparation?.length)" :meeting="meeting" :can-manage="canManage && !past" />
+
+          <!-- After the meeting: participants rate it -->
+          <MeetingFeedbackCard v-if="past && !isCancelled" :meeting="meeting" />
 
           <!-- People -->
           <VCard>

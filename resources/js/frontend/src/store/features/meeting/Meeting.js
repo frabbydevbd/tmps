@@ -354,6 +354,15 @@ export const useMeetingStore = defineStore("MeetingStore", {
       return response.data;
     },
 
+    /** Push an action item to a later date; the reason is kept in its history. */
+    async deferActionItem(meeting, item, body) {
+      const response = await $api(`/meeting/meeting/${meeting.id}/action-items/${item.id}/defer`, { method: "POST", body });
+      succesAlert(response.message);
+      this.afterChange(response.data);
+
+      return response.data;
+    },
+
     async removeActionItem(meeting, item) {
       const response = await request(`/meeting/meeting/${meeting.id}/action-items/${item.id}`, { method: "DELETE" });
       this.afterChange(response.data);
