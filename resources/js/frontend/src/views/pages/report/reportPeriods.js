@@ -25,11 +25,16 @@ export const PERIODS = [
   { value: "custom", title: "Custom range" },
 ];
 
-/** {from, to} for a preset, both inclusive and never after today. */
-export const periodRange = (preset, today = toDateString(new Date())) => {
+/**
+ * {from, to} for a preset, both inclusive. Current periods end today unless
+ * `toPeriodEnd` asks for the whole week, month or quarter (reports that also
+ * count what is still to come).
+ */
+export const periodRange = (preset, today = toDateString(new Date()), { toPeriodEnd = false } = {}) => {
+  const end = (last) => (toPeriodEnd ? last : today);
   switch (preset) {
     case "this_week":
-      return { from: weekStart(today), to: today };
+      return { from: weekStart(today), to: end(addDays(weekStart(today), 6)) };
     case "last_week": {
       const from = addDays(weekStart(today), -7);
 
@@ -42,10 +47,12 @@ export const periodRange = (preset, today = toDateString(new Date())) => {
     case "this_quarter": {
       const value = new Date(`${today}T00:00:00`);
 
-      return { from: toDateString(new Date(value.getFullYear(), Math.floor(value.getMonth() / 3) * 3, 1)), to: today };
+      const quarter = Math.floor(value.getMonth() / 3) * 3;
+
+      return { from: toDateString(new Date(value.getFullYear(), quarter, 1)), to: end(toDateString(new Date(value.getFullYear(), quarter + 3, 0))) };
     }
     default:
-      return { from: monthStart(today), to: today };
+      return { from: monthStart(today), to: end(addDays(monthStart(today, 1), -1)) };
   }
 };
 
